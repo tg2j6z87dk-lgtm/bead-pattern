@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>拼豆图纸高亮器 · 文字识别</title>
+<title>拼豆图纸高亮器 · OCR+屏蔽区+总格校准</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:#141414;color:#ddd;font-family:-apple-system,"PingFang SC",sans-serif;overflow:hidden}
@@ -17,9 +17,9 @@
   #toolbar button.on{background:#066;border-color:#0ff;box-shadow:0 0 4px #0ff8}
   #toolbar button.warn{background:#a50;border-color:#fa0;color:#fff}
   #toolbar button.danger{background:#a33;border-color:#f55;color:#fff}
-  #toolbar input[type=number]{width:50px}
-  #toolbar input#urlInput{flex:1;min-width:100px}
-  #toolbar input#schemeName{width:78px}
+  #toolbar input[type=number]{width:54px}
+  #toolbar input#urlInput{flex:1;min-width:90px}
+  #toolbar input#schemeName{width:74px}
   #toolbar label{display:inline-flex;align-items:center;gap:3px}
   #toolbar .sep{width:1px;height:20px;background:#444;margin:0 2px}
   #canvasWrap{position:absolute;top:0;left:0;right:0;bottom:0;overflow:hidden;touch-action:none}
@@ -34,17 +34,16 @@
     padding:4px 7px;border-radius:8px;border:2px solid #333;background:#222;
     font-size:11px;cursor:pointer;min-width:62px;position:relative}
   .cbtn.on{border-color:#0ff;background:#033;box-shadow:0 0 6px #0ff6}
-  .cbtn .sw{width:30px;height:30px;border-radius:4px;border:1px solid #0006;
+  .cbtn .sw{width:32px;height:32px;border-radius:4px;border:1px solid #0006;
     display:flex;align-items:center;justify-content:center;
     font-family:monospace;font-weight:bold;font-size:13px;color:#fff;
     text-shadow:0 0 3px #000,0 0 3px #000}
-  .cbtn .code{font-family:monospace;font-weight:bold;font-size:12px}
   .cbtn .cnt{font-size:10px;color:#aaa}
   .cbtn .edit{position:absolute;top:-2px;right:-2px;width:16px;height:16px;
     background:#444;color:#fff;border-radius:50%;font-size:9px;
     display:flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid #666}
   .cbtn .edit:hover{background:#0a6}
-  #status{position:fixed;left:8px;top:calc(70px + env(safe-area-inset-top));z-index:18;
+  #status{position:fixed;left:8px;top:calc(74px + env(safe-area-inset-top));z-index:18;
     background:#000c;padding:5px 10px;border-radius:8px;font-size:12px;
     max-width:82vw;pointer-events:none;display:none}
   #status.show{display:block}
@@ -62,13 +61,14 @@
     border:1px solid #666;background:#333;color:#eee;border-radius:6px;cursor:pointer}
   #preview{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:31;
     background:#1a1a1a;border:1px solid #444;border-radius:12px;
-    padding:16px;box-shadow:0 8px 32px #000a;display:none;text-align:center;max-width:90vw;max-height:90vh;overflow:auto}
+    padding:16px;box-shadow:0 8px 32px #000a;display:none;text-align:center;max-width:92vw;max-height:90vh;overflow:auto}
   #preview.show{display:block}
   #preview canvas{border:1px solid #444;background:#fff;display:block;margin:8px auto}
-  #preview button{font-size:12px;padding:5px 14px;
+  #preview button{font-size:12px;padding:5px 12px;
     border:1px solid #666;background:#333;color:#eee;border-radius:6px;cursor:pointer}
-  #preview input{font-family:monospace;font-size:16px;padding:6px 10px;width:100px;
+  #preview input{font-family:monospace;font-size:16px;padding:6px 10px;width:110px;
     border:1px solid #0ff;background:#111;color:#fff;border-radius:6px;text-align:center;outline:none}
+  #preview .btnrow{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:8px 0}
 </style>
 </head>
 <body>
@@ -81,10 +81,13 @@
   <span class="sep"></span>
   <label>列<input id="colInput" type="number" min="1" max="400" value="46"></label>
   <label>行<input id="rowInput" type="number" min="1" max="400" value="62"></label>
+  <label>总格<input id="totalInput" type="number" min="1" max="200000" placeholder="自动"></label>
   <button id="btnGrid">生成网格</button>
   <span class="sep"></span>
+  <button id="btnExclude" class="danger">🚫屏蔽区</button>
+  <button id="btnClearExclude">清空屏蔽</button>
   <button id="btnScan" class="warn">🔍识别文字</button>
-  <button id="btnBatch" class="on">⬚批量赋色</button>
+  <button id="btnBatch">⬚批量赋色</button>
   <span class="sep"></span>
   <input id="schemeName" placeholder="方案名">
   <button id="btnSave">保存</button>
@@ -99,18 +102,23 @@
 <div id="palette"></div>
 <div id="status"></div>
 <div id="hud"></div>
+
 <div id="progress">
   <div id="progressText">识别中…</div>
   <div class="bar"><div class="fill" id="progressFill"></div></div>
   <button id="btnCancelScan">取消</button>
 </div>
+
 <div id="preview">
   <div id="previewTitle" style="font-size:13px;font-weight:bold">OCR 输入预览</div>
   <canvas id="previewCanvas"></canvas>
-  <div style="margin:8px 0">
+  <div class="btnrow">
     <input id="previewInput" type="text" placeholder="色号">
-    <button id="btnPreviewOCR" style="margin-left:6px">重新OCR</button>
-    <button id="btnPreviewOK" style="margin-left:6px;background:#0a6;border-color:#0a6">确认</button>
+    <button id="btnPreviewOCR">重新OCR</button>
+  </div>
+  <div class="btnrow">
+    <button id="btnPreviewSave" style="background:#0a6;border-color:#0a6">修改并保留</button>
+    <button id="btnPreviewDelete" style="background:#a33;border-color:#f55">删除此格识别</button>
   </div>
   <div id="previewOcrText" style="font-size:11px;color:#888;min-height:16px"></div>
   <button id="btnPreviewClose" style="margin-top:8px">关闭</button>
@@ -127,11 +135,12 @@ const S = {
   grid: { cols:0, rows:0, x0:0, y0:0, x1:0, y1:0, cellW:0, cellH:0, confirmed:false },
   cells: [],
   clusters: [],
+  excludeRects: [],     // 水印/屏蔽区域（图像坐标）
   selectedCode: null,
   view: { scale:1, tx:0, ty:0 },
   dragHandle: -1,
   dragOffset: {x:0, y:0},
-  mode: 'idle', // idle | batch
+  mode: 'idle',         // idle | batch | exclude
   dragRect: null,
   pendingScheme: null,
   scanning: false,
@@ -181,7 +190,7 @@ window.addEventListener('resize', resize);
 function fitView() {
   if (!S.image) return;
   const cw = wrap.clientWidth, ch = wrap.clientHeight;
-  const topPad = ($('toolbar').offsetHeight || 70) + 10;
+  const topPad = ($('toolbar').offsetHeight || 76) + 10;
   const botPad = ($('palette').offsetHeight || 72) + 10;
   const availW = cw - 20;
   const availH = Math.max(100, ch - topPad - botPad);
@@ -219,24 +228,21 @@ function loadImage(src) {
       S.grid.cellW = (data.x1 - data.x0) / data.cols;
       S.grid.cellH = (data.y1 - data.y0) / data.rows;
       S.grid.confirmed = true;
+      S.excludeRects = data.excludeRects || [];
       $('colInput').value = data.cols;
       $('rowInput').value = data.rows;
       resize(); fitView();
       sampleAllCells();
-      if (data.codes && data.codes.length === S.cells.length) {
-        data.codes.forEach((c, i) => {
-          if (S.cells[i]) { S.cells[i].code = c; S.cells[i].manual = true; }
-        });
-      }
-      updatePalette();
-      render();
+      restoreCellStates(data.cellStates, data.codes);
+      updatePalette(); render(); syncTotalInput();
       status('已按方案恢复', 3500);
     } else {
       S.grid = { cols:0, rows:0, x0:0, y0:0, x1:img.width, y1:img.height, cellW:0, cellH:0, confirmed:false };
-      S.cells = []; S.clusters = []; S.selectedCode = null;
+      S.cells = []; S.clusters = []; S.excludeRects = []; S.selectedCode = null;
+      $('totalInput').value = '';
       resize(); fitView();
       updatePalette();
-      status('拖 A/B 对齐网格 → 生成网格 → 点"识别文字"', 5000);
+      status('拖 A/B 对齐 → 生成网格 → 可先框屏蔽区 → 识别文字', 5000);
     }
   };
   img.onerror = () => status('加载失败，请用图片直链或保存后上传', 4000);
@@ -303,11 +309,19 @@ $('btnLoadUrl').onclick = () => {
   tryNext();
 };
 
-/* ================= 网格 ================= */
+/* ================= 网格与总格校准 ================= */
 $('btnGrid').onclick = () => {
   if (!S.image) { status('请先加载图片', 2000); return; }
-  const cols = parseInt($('colInput').value);
-  const rows = parseInt($('rowInput').value);
+  let cols = parseInt($('colInput').value);
+  let rows = parseInt($('rowInput').value);
+  const total = parseInt($('totalInput').value);
+  if (total && cols && total !== cols * rows && total % cols === 0) {
+    rows = total / cols;
+    $('rowInput').value = rows;
+  } else if (total && rows && total !== cols * rows && total % rows === 0) {
+    cols = total / rows;
+    $('colInput').value = cols;
+  }
   if (!cols || !rows || cols < 1 || rows < 1) { status('请输入有效行列', 2000); return; }
   if (S.grid.x1 <= S.grid.x0 || S.grid.y1 <= S.grid.y0) { status('请拖 A/B 对齐网格外框', 2500); return; }
   S.grid.cols = cols; S.grid.rows = rows;
@@ -316,12 +330,40 @@ $('btnGrid').onclick = () => {
   S.grid.confirmed = true;
   sampleAllCells();
   S.clusters = [];
-  for (const c of S.cells) if (!c.manual) c.code = null;
-  updatePalette();
-  render();
-  const valid = S.cells.filter(c => c.rgb).length;
-  status(`网格 ${cols}×${rows} 已生成，${valid} 格有效。点"识别文字"开始 OCR`, 3500);
+  updatePalette(); render(); syncTotalInput();
+  const valid = S.cells.filter(c => c.rgb && !c.excluded).length;
+  status(`网格 ${cols}×${rows}=${cols*rows}，有效 ${valid} 格（已排除屏蔽区）。可先框屏蔽区再识别文字`, 4000);
 };
+
+function syncTotalInput() {
+  if (S.grid.confirmed && S.grid.cols > 0 && S.grid.rows > 0) {
+    $('totalInput').value = S.grid.cols * S.grid.rows;
+  }
+}
+
+$('totalInput').addEventListener('change', () => {
+  if (!S.image) return;
+  const total = parseInt($('totalInput').value);
+  if (!total || total < 1) return;
+  let cols = parseInt($('colInput').value) || 0;
+  let rows = parseInt($('rowInput').value) || 0;
+  if (cols > 0) rows = Math.max(1, Math.round(total / cols));
+  else if (rows > 0) cols = Math.max(1, Math.round(total / rows));
+  else { cols = Math.max(1, Math.round(Math.sqrt(total))); rows = Math.max(1, Math.round(total / cols)); }
+  $('colInput').value = cols;
+  $('rowInput').value = rows;
+  if (S.grid.confirmed) {
+    S.grid.cols = cols; S.grid.rows = rows;
+    S.grid.cellW = (S.grid.x1 - S.grid.x0) / cols;
+    S.grid.cellH = (S.grid.y1 - S.grid.y0) / rows;
+    S.clusters = [];
+    sampleAllCells();
+    updatePalette(); render(); syncTotalInput();
+    status(`已按总格数 ${total} 校准：${cols}列×${rows}行（实际 ${cols*rows} 格）`, 4000);
+  } else {
+    status(`已设 ${cols}列×${rows}行，请拖 A/B 对齐后点"生成网格"`, 3500);
+  }
+});
 
 function sampleAllCells() {
   S.cells = [];
@@ -333,15 +375,24 @@ function sampleAllCells() {
         c, r,
         x: x0 + c * cellW, y: y0 + r * cellH,
         w: cellW, h: cellH,
-        rgb: null, code: null, manual: false, cluster: -1
+        rgb: null, code: null, manual: false, deleted: false,
+        cluster: -1, excluded: false
       };
-      cell.rgb = sampleCell(cell);
+      cell.excluded = isPointExcluded(cell.x + cell.w / 2, cell.y + cell.h / 2);
+      if (!cell.excluded) cell.rgb = sampleCell(cell);
       S.cells.push(cell);
     }
   }
 }
 
-// 采样格子背景色（用于分组加速，不是识别）
+function isPointExcluded(cx, cy) {
+  for (const r of S.excludeRects) {
+    if (cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1) return true;
+  }
+  return false;
+}
+
+// 采样格子背景色（仅用于减少 OCR 次数的分组加速）
 function sampleCell(cell) {
   if (!S.imgData) return null;
   const { width: W, height: H, data } = S.imgData;
@@ -372,11 +423,51 @@ function sampleCell(cell) {
   return [best.sr / best.count, best.sg / best.count, best.sb / best.count];
 }
 
+/* ================= 屏蔽区（水印筛选） ================= */
+function setMode(newMode) {
+  S.mode = newMode;
+  $('btnBatch').classList.toggle('on', newMode === 'batch');
+  $('btnExclude').classList.toggle('on', newMode === 'exclude');
+}
+
+$('btnExclude').onclick = () => {
+  if (S.mode === 'exclude') { setMode('idle'); status('已退出屏蔽区框选', 2000); return; }
+  if (!S.grid.confirmed) { status('请先生成网格', 2500); return; }
+  setMode('exclude');
+  status('拖框圈出水印/不识别区域；可连续框选，再次点"🚫屏蔽区"退出', 4500);
+};
+
+$('btnClearExclude').onclick = () => {
+  if (!S.excludeRects.length) { status('没有屏蔽区', 2000); return; }
+  S.excludeRects = [];
+  updateExcludeState();
+  status('已清空屏蔽区，被屏蔽格重新参与采样', 3000);
+};
+
+function updateExcludeState() {
+  if (!S.grid.confirmed || !S.cells.length) return;
+  for (const cell of S.cells) {
+    const ex = isPointExcluded(cell.x + cell.w / 2, cell.y + cell.h / 2);
+    cell.excluded = ex;
+    if (ex) {
+      cell.rgb = null;
+      cell.code = null;
+      cell.manual = false;
+      cell.deleted = false;
+      cell.cluster = -1;
+    } else if (!cell.rgb) {
+      cell.rgb = sampleCell(cell);
+    }
+  }
+  S.clusters = [];
+  updatePalette(); render();
+}
+
 /* ================= 颜色分组（仅用于减少 OCR 次数） ================= */
 function clusterByColor(threshold) {
   const clusters = [];
   for (const cell of S.cells) {
-    if (!cell.rgb) { cell.cluster = -1; continue; }
+    if (cell.excluded || !cell.rgb) { cell.cluster = -1; continue; }
     let best = -1, bd = threshold;
     for (let i = 0; i < clusters.length; i++) {
       const d = colorDist(cell.rgb, clusters[i].center);
@@ -397,7 +488,6 @@ function clusterByColor(threshold) {
       clusters.push({ center: [...cell.rgb], cells: [cell], code: '' });
     }
   }
-  // 小簇（<2 颗）合并到最近大簇
   const MIN = 2;
   const small = clusters.filter(c => c.cells.length < MIN);
   for (const c of small) {
@@ -421,7 +511,7 @@ function clusterByColor(threshold) {
   return valid;
 }
 
-/* ================= 单元格 OCR 预处理（大幅放大小字） ================= */
+/* ================= 单元格 OCR 预处理（大字二值化） ================= */
 function otsuThreshold(hist, total) {
   let sum = 0;
   for (let i = 0; i < 256; i++) sum += i * hist[i];
@@ -444,7 +534,6 @@ function preprocessCell(cell) {
   if (!S.imgData) return null;
   const W = S.imgData.width, H = S.imgData.height, data = S.imgData.data;
 
-  // 裁剪：去掉边缘 8%（避开网格线）
   const inset = 0.08;
   const x0 = clamp(Math.floor(cell.x + cell.w * inset), 0, W - 1);
   const y0 = clamp(Math.floor(cell.y + cell.h * inset), 0, H - 1);
@@ -453,7 +542,6 @@ function preprocessCell(cell) {
   const cw = x1 - x0, ch = y1 - y0;
   if (cw < 4 || ch < 4) return null;
 
-  // 转灰度 + 直方图
   const gray = new Uint8Array(cw * ch);
   const hist = new Uint32Array(256);
   for (let y = 0; y < ch; y++) {
@@ -465,10 +553,8 @@ function preprocessCell(cell) {
     }
   }
 
-  // Otsu 阈值
   const thresh = otsuThreshold(hist, cw * ch);
 
-  // 判断文字是深还是浅（少数像素 = 文字）
   let darkCount = 0, lightCount = 0;
   for (let i = 0; i < gray.length; i++) {
     if (gray[i] < thresh) darkCount++;
@@ -476,13 +562,12 @@ function preprocessCell(cell) {
   }
   const textIsDark = darkCount < lightCount;
 
-  // 目标放大高度 128px（关键！Tesseract 需要大字）
+  // 关键：文字放大到约 128px 高
   const TARGET_H = 128;
   const scale = Math.max(1, Math.round(TARGET_H / ch));
   const ocW = cw * scale, ocH = ch * scale;
   const oc = document.createElement('canvas');
-  oc.width = ocW;
-  oc.height = ocH;
+  oc.width = ocW; oc.height = ocH;
   const octx = oc.getContext('2d');
   const outData = octx.createImageData(ocW, ocH);
 
@@ -490,7 +575,7 @@ function preprocessCell(cell) {
     for (let x = 0; x < cw; x++) {
       const lum = gray[y * cw + x];
       const isText = textIsDark ? (lum < thresh) : (lum > thresh);
-      const val = isText ? 0 : 255; // 黑字白底
+      const val = isText ? 0 : 255;
       for (let dy = 0; dy < scale; dy++) {
         for (let dx = 0; dx < scale; dx++) {
           const di = ((y * scale + dy) * ocW + (x * scale + dx)) * 4;
@@ -504,7 +589,6 @@ function preprocessCell(cell) {
   }
   octx.putImageData(outData, 0, 0);
 
-  // 加白边（Tesseract 需要留白）
   const pad = 30;
   const padded = document.createElement('canvas');
   padded.width = ocW + pad * 2;
@@ -513,7 +597,6 @@ function preprocessCell(cell) {
   pctx.fillStyle = '#fff';
   pctx.fillRect(0, 0, padded.width, padded.height);
   pctx.drawImage(oc, pad, pad);
-
   return padded;
 }
 
@@ -525,13 +608,15 @@ async function scanCodes() {
   if (!S.grid.confirmed || !S.cells.length) { status('请先生成网格', 2000); return; }
   if (!S.imgData) { status('无图像数据', 2000); return; }
 
+  const activeCells = S.cells.filter(c => !c.excluded && c.rgb);
+  if (!activeCells.length) { status('没有可识别格子（可能全被屏蔽）', 3000); return; }
+
   S.scanning = true;
   S.cancelScan = false;
   $('btnScan').disabled = true;
   $('btnScan').textContent = '识别中…';
 
   try {
-    // 1. 分组（用颜色作为加速手段，不用于识别）
     updateProgress('分组中…', 0);
     await sleep(50);
     const threshold = 36;
@@ -539,7 +624,6 @@ async function scanCodes() {
     S.clusters = clusters;
     if (!clusters.length) { status('没有有效簇', 3000); return; }
 
-    // 2. 加载 Tesseract
     updateProgress('加载 OCR 引擎…', 5);
     await sleep(30);
     if (typeof Tesseract === 'undefined') {
@@ -552,13 +636,11 @@ async function scanCodes() {
     });
     S.ocrWorker = worker;
 
-    // 3. 每簇 OCR 代表
     const total = clusters.length;
     let done = 0;
     for (const cluster of clusters) {
       if (S.cancelScan) { status('已取消', 2000); break; }
 
-      // 选最接近中心的 2 个代表（如果簇很小就 1 个）
       const sorted = [...cluster.cells].sort((a, b) =>
         colorDist(a.rgb, cluster.center) - colorDist(b.rgb, cluster.center)
       );
@@ -585,16 +667,15 @@ async function scanCodes() {
     S.ocrWorker = null;
 
     if (!S.cancelScan) {
-      // 4. 应用到格子（保留用户手动标记的）
       for (const cluster of clusters) {
         for (const cell of cluster.cells) {
-          if (!cell.manual) cell.code = cluster.code || null;
+          if (cell.excluded || cell.manual || cell.deleted) continue;
+          cell.code = cluster.code || null;
         }
       }
-      updatePalette();
-      render();
+      updatePalette(); render();
       const ok = clusters.filter(c => c.code).length;
-      status(`识别完成：${ok}/${total} 簇成功。点色块高亮，点格子可手动改或预览 OCR`, 6000);
+      status(`识别完成：${ok}/${total} 簇成功。点格子可修改保留/删除，色板✎改整组`, 6000);
     }
   } catch (e) {
     status('识别出错：' + e.message, 5000);
@@ -641,9 +722,10 @@ function updateProgress(text, percent) {
 function hideProgress() { $('progress').classList.remove('show'); }
 $('btnCancelScan').onclick = () => { S.cancelScan = true; };
 
-/* ================= 单格预览 + OCR ================= */
+/* ================= 单格预览：修改保留 / 删除 ================= */
 function openPreview(cell) {
   if (!cell) return;
+  if (cell.excluded) { status('该格位于屏蔽区（水印/不识别），不参与识别', 2500); return; }
   S.previewCell = cell;
   const img = preprocessCell(cell);
   if (!img) { status('该格子无法预处理', 2500); return; }
@@ -661,21 +743,33 @@ function openPreview(cell) {
 
   $('previewTitle').textContent = `格子 (列${cell.c+1}, 行${cell.r+1})  当前色号：${cell.code || '无'}`;
   $('previewInput').value = cell.code || '';
-  $('previewOcrText').textContent = '';
+  $('previewOcrText').textContent = cell.deleted ? '该格识别结果已被手动删除' : '';
   $('preview').classList.add('show');
 }
 
 $('btnPreviewClose').onclick = () => { $('preview').classList.remove('show'); S.previewCell = null; };
-$('btnPreviewOK').onclick = () => {
+
+$('btnPreviewSave').onclick = () => {
   if (!S.previewCell) return;
   const val = $('previewInput').value.trim().toUpperCase();
   S.previewCell.code = val || null;
   S.previewCell.manual = true;
-  updatePalette();
-  render();
+  S.previewCell.deleted = !val;
+  updatePalette(); render();
   $('preview').classList.remove('show');
   S.previewCell = null;
-  status(val ? `已改为 ${val}` : '已清除', 2000);
+  status(val ? `已修改并保留：${val}` : '已删除该格识别', 2500);
+};
+
+$('btnPreviewDelete').onclick = () => {
+  if (!S.previewCell) return;
+  S.previewCell.code = null;
+  S.previewCell.manual = true;
+  S.previewCell.deleted = true;
+  updatePalette(); render();
+  $('preview').classList.remove('show');
+  S.previewCell = null;
+  status('已删除该格文字识别（再次扫描不会覆盖）', 3000);
 };
 
 $('btnPreviewOCR').onclick = async () => {
@@ -696,7 +790,7 @@ $('btnPreviewOCR').onclick = async () => {
     }
     const { data } = await S.ocrWorker.recognize(img);
     const text = (data.text || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
-    $('previewOcrText').textContent = `OCR 原始结果："${data.text.trim()}" | 置信度 ${Math.round(data.confidence || 0)}%`;
+    $('previewOcrText').textContent = `OCR 原始："${data.text.trim()}" | 置信度 ${Math.round(data.confidence || 0)}%`;
     if (text) $('previewInput').value = text;
   } catch (e) {
     $('previewOcrText').textContent = 'OCR 失败：' + e.message;
@@ -711,7 +805,7 @@ function updatePalette() {
   const codeMap = new Map();
   let noCodeCount = 0;
   for (const cell of S.cells) {
-    if (!cell.rgb) continue;
+    if (cell.excluded || !cell.rgb) continue;
     if (cell.code) {
       if (!codeMap.has(cell.code)) {
         codeMap.set(cell.code, { rgb: cell.rgb, count: 0 });
@@ -735,15 +829,14 @@ function updatePalette() {
     b.innerHTML = `
       <div class="sw" style="background:${rgbStr(info.rgb)}">${code}</div>
       <div class="cnt">${info.count}颗</div>
-      <div class="edit" title="编辑色号">✎</div>`;
+      <div class="edit" title="编辑/删除整组色号">✎</div>`;
     b.querySelector('.edit').onclick = (e) => {
       e.stopPropagation();
       editGroupCode(code);
     };
     b.onclick = () => {
       S.selectedCode = (S.selectedCode === code) ? null : code;
-      updatePalette();
-      render();
+      updatePalette(); render();
       if (S.selectedCode) hud(`已选 ${code} · ${info.count}颗`);
       else hud('');
     };
@@ -758,8 +851,7 @@ function updatePalette() {
       <div class="cnt">${noCodeCount}颗</div>`;
     b.onclick = () => {
       S.selectedCode = (S.selectedCode === '__unmatched__') ? null : '__unmatched__';
-      updatePalette();
-      render();
+      updatePalette(); render();
       if (S.selectedCode) hud(`未识别 ${noCodeCount}颗`);
       else hud('');
     };
@@ -768,21 +860,35 @@ function updatePalette() {
 }
 
 function editGroupCode(oldCode) {
-  const input = prompt(`编辑色号（将影响所有含此 code 的格子）：`, oldCode);
+  const input = prompt(`编辑色号（留空则删除该组全部文字识别）：`, oldCode);
   if (input === null) return;
   const newCode = input.trim().toUpperCase();
-  if (!newCode || newCode === oldCode) return;
+  if (!newCode) {
+    let count = 0;
+    for (const cell of S.cells) {
+      if (cell.code === oldCode) {
+        cell.code = null;
+        cell.manual = true;
+        cell.deleted = true;
+        count++;
+      }
+    }
+    if (S.selectedCode === oldCode) S.selectedCode = null;
+    updatePalette(); render();
+    status(`已删除 ${count} 格的识别结果（${oldCode}）`, 3000);
+    return;
+  }
+  if (newCode === oldCode) return;
   let count = 0;
   for (const cell of S.cells) {
     if (cell.code === oldCode) { cell.code = newCode; cell.manual = true; count++; }
   }
   if (S.selectedCode === oldCode) S.selectedCode = newCode;
-  updatePalette();
-  render();
+  updatePalette(); render();
   status(`已改 ${count} 格：${oldCode} → ${newCode}`, 3000);
 }
 
-/* ================= 点击格子：打开预览 ================= */
+/* ================= 点击格子 ================= */
 function handleTap(sx, sy) {
   const p = screenToImage(sx, sy);
   if (!S.grid.confirmed) return;
@@ -796,18 +902,11 @@ function handleTap(sx, sy) {
 
 /* ================= 批量赋色 ================= */
 $('btnBatch').onclick = () => {
-  if (S.mode === 'batch') {
-    S.mode = 'idle';
-    $('btnBatch').classList.remove('on');
-    status('已退出批量赋色', 2000);
-    render();
-    return;
-  }
+  if (S.mode === 'batch') { setMode('idle'); status('已退出批量赋色', 2000); render(); return; }
   if (!S.grid.confirmed) { status('请先生成网格', 2000); return; }
   if (!S.selectedCode) { status('请先在底部色板选中一个颜色', 3000); return; }
-  S.mode = 'batch';
-  $('btnBatch').classList.add('on');
-  status(`拖框选中格子，框内所有格子将赋为 ${S.selectedCode}`, 4000);
+  setMode('batch');
+  status(`拖框选中格子，框内非屏蔽格将赋为 ${S.selectedCode}`, 4000);
 };
 
 function batchAssign(rect) {
@@ -815,21 +914,41 @@ function batchAssign(rect) {
   if (!code) return;
   let count = 0;
   for (const cell of S.cells) {
+    if (cell.excluded || !cell.rgb) continue;
     const cx = cell.x + cell.w / 2, cy = cell.y + cell.h / 2;
     if (cx >= rect.x0 && cx <= rect.x1 && cy >= rect.y0 && cy <= rect.y1) {
       if (code === '__unmatched__') {
-        if (cell.code) { cell.code = null; cell.manual = true; count++; }
+        if (cell.code) { cell.code = null; cell.manual = true; cell.deleted = true; count++; }
       } else {
-        if (cell.code !== code) { cell.code = code; cell.manual = true; count++; }
+        if (cell.code !== code) { cell.code = code; cell.manual = true; cell.deleted = false; count++; }
       }
     }
   }
-  updatePalette();
-  render();
-  status(`已赋色 ${count} 格 → ${code === '__unmatched__' ? '清除' : code}`, 3000);
+  updatePalette(); render();
+  status(`已赋色 ${count} 格 → ${code === '__unmatched__' ? '删除识别' : code}`, 3000);
 }
 
 /* ================= 方案保存/加载 ================= */
+function restoreCellStates(states, legacyCodes) {
+  if (states && states.length === S.cells.length) {
+    states.forEach((st, i) => {
+      const cell = S.cells[i];
+      if (!cell) return;
+      if (cell.excluded) return;
+      cell.code = st.code || null;
+      cell.manual = !!st.manual;
+      cell.deleted = !!st.deleted;
+    });
+  } else if (legacyCodes && legacyCodes.length === S.cells.length) {
+    legacyCodes.forEach((c, i) => {
+      if (S.cells[i] && !S.cells[i].excluded) {
+        S.cells[i].code = c;
+        S.cells[i].manual = true;
+      }
+    });
+  }
+}
+
 $('btnSave').onclick = () => {
   if (!S.grid.confirmed) { status('请先生成网格', 2000); return; }
   const name = $('schemeName').value.trim() || 'default';
@@ -837,11 +956,14 @@ $('btnSave').onclick = () => {
     cols: S.grid.cols, rows: S.grid.rows,
     x0: S.grid.x0, y0: S.grid.y0,
     x1: S.grid.x1, y1: S.grid.y1,
-    codes: S.cells.map(c => c.code)
+    excludeRects: S.excludeRects,
+    cellStates: S.cells.map(c => ({
+      code: c.code, manual: c.manual, deleted: c.deleted
+    }))
   };
   try {
     localStorage.setItem('bead_' + name, JSON.stringify(data));
-    status(`方案已保存：${name}（${S.cells.length} 格）`, 3000);
+    status(`方案已保存：${name}（${S.cells.length} 格，屏蔽区 ${S.excludeRects.length} 个）`, 3500);
   } catch (e) { status('保存失败：' + e.message, 3000); }
 };
 
@@ -858,16 +980,12 @@ $('btnLoad').onclick = () => {
       S.grid.cellW = (data.x1 - data.x0) / data.cols;
       S.grid.cellH = (data.y1 - data.y0) / data.rows;
       S.grid.confirmed = true;
+      S.excludeRects = data.excludeRects || [];
       $('colInput').value = data.cols;
       $('rowInput').value = data.rows;
       sampleAllCells();
-      if (data.codes && data.codes.length === S.cells.length) {
-        data.codes.forEach((c, i) => {
-          if (S.cells[i]) { S.cells[i].code = c; S.cells[i].manual = true; }
-        });
-      }
-      updatePalette();
-      render();
+      restoreCellStates(data.cellStates, data.codes);
+      updatePalette(); render(); syncTotalInput();
       status(`已加载方案：${name}`, 3000);
     } else {
       S.pendingScheme = data;
@@ -901,11 +1019,11 @@ function render() {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(S.image, 0, 0);
 
-  // 高亮遮罩
+  // 1. 高亮遮罩（跳过屏蔽区）
   if (S.grid.confirmed && S.cells.length && S.selectedCode !== null) {
     ctx.fillStyle = 'rgba(255,255,255,0.78)';
     for (const cell of S.cells) {
-      if (!cell.rgb) continue;
+      if (cell.excluded || !cell.rgb) continue;
       let match;
       if (S.selectedCode === '__unmatched__') match = (!cell.code);
       else match = (cell.code === S.selectedCode);
@@ -913,10 +1031,23 @@ function render() {
     }
   }
 
-  // 网格线
+  // 2. 屏蔽区视觉
+  for (const r of S.excludeRects) {
+    const w = r.x1 - r.x0, h = r.y1 - r.y0;
+    ctx.fillStyle = 'rgba(255,60,60,0.15)';
+    ctx.fillRect(r.x0, r.y0, w, h);
+    ctx.strokeStyle = 'rgba(255,80,80,0.85)';
+    ctx.lineWidth = 2 / S.view.scale;
+    ctx.setLineDash([8 / S.view.scale, 6 / S.view.scale]);
+    ctx.strokeRect(r.x0, r.y0, w, h);
+    ctx.setLineDash([]);
+  }
+
+  // 3. 高亮时同步显示清晰网格线（画在最上层）
   if (S.grid.confirmed) {
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-    ctx.lineWidth = 1 / S.view.scale;
+    const isHL = S.selectedCode !== null;
+    ctx.strokeStyle = isHL ? 'rgba(0,160,255,0.7)' : 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = Math.max(0.6, (isHL ? 1.2 : 0.8) / S.view.scale);
     for (let c = 0; c <= S.grid.cols; c++) {
       const x = S.grid.x0 + c * S.grid.cellW;
       ctx.beginPath(); ctx.moveTo(x, S.grid.y0); ctx.lineTo(x, S.grid.y1); ctx.stroke();
@@ -927,16 +1058,17 @@ function render() {
     }
   }
 
+  // 4. 拖框预览
   if (S.dragRect) {
     const r = S.dragRect;
     const rx = Math.min(r.x0, r.x1), ry = Math.min(r.y0, r.y1);
     const rw = Math.abs(r.x1 - r.x0), rh = Math.abs(r.y1 - r.y0);
-    ctx.strokeStyle = '#0ff';
+    ctx.strokeStyle = S.mode === 'exclude' ? '#f55' : '#0ff';
     ctx.lineWidth = 2 / S.view.scale;
     ctx.setLineDash([8 / S.view.scale, 6 / S.view.scale]);
     ctx.strokeRect(rx, ry, rw, rh);
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(0,255,255,0.12)';
+    ctx.fillStyle = S.mode === 'exclude' ? 'rgba(255,80,80,0.18)' : 'rgba(0,255,255,0.12)';
     ctx.fillRect(rx, ry, rw, rh);
   }
 
@@ -1011,7 +1143,7 @@ function endHandle() {
       S.grid.cellW = (S.grid.x1 - S.grid.x0) / cols;
       S.grid.cellH = (S.grid.y1 - S.grid.y0) / rows;
       sampleAllCells();
-      updatePalette();
+      updatePalette(); syncTotalInput();
     }
   }
   render();
@@ -1036,11 +1168,20 @@ function endDragRect() {
     y1: Math.max(S.dragRect.y0, S.dragRect.y1)
   };
   S.dragRect = null;
-  if (S.mode === 'batch') batchAssign(r);
+
+  if (S.mode === 'exclude') {
+    if (r.x1 - r.x0 < 4 || r.y1 - r.y0 < 4) { render(); return; }
+    S.excludeRects.push(r);
+    updateExcludeState();
+    status(`已添加屏蔽区，共 ${S.excludeRects.length} 个；可继续框选，点"🚫屏蔽区"退出`, 3500);
+  } else if (S.mode === 'batch') {
+    batchAssign(r);
+    setMode('idle');
+  }
   render();
 }
 
-/* 触摸事件 */
+/* 触摸 */
 canvas.addEventListener('touchstart', e => {
   e.preventDefault();
   const rect = canvas.getBoundingClientRect();
@@ -1048,10 +1189,12 @@ canvas.addEventListener('touchstart', e => {
     const t = e.touches[0];
     const sx = t.clientX - rect.left, sy = t.clientY - rect.top;
     const h = hitHandle(sx, sy);
-    if (h >= 0 && S.mode !== 'batch') {
+    if (h >= 0 && S.mode !== 'batch' && S.mode !== 'exclude') {
       startHandle(h, sx, sy); touch.mode = 'handle'; return;
     }
-    if (S.mode === 'batch') { startDragRect(sx, sy); touch.mode = 'rect'; return; }
+    if (S.mode === 'batch' || S.mode === 'exclude') {
+      startDragRect(sx, sy); touch.mode = 'rect'; return;
+    }
     touch.mode = 'pan';
     touch.lastX = t.clientX; touch.lastY = t.clientY;
     touch.startX = t.clientX; touch.startY = t.clientY;
@@ -1118,16 +1261,16 @@ canvas.addEventListener('touchend', e => {
   lastTapTime = now;
 });
 
-/* 鼠标事件 */
+/* 鼠标 */
 let mouseDown = false, mouseMoved = false, mouseLast = {x:0,y:0};
 canvas.addEventListener('mousedown', e => {
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
   const h = hitHandle(sx, sy);
-  if (h >= 0 && S.mode !== 'batch') {
+  if (h >= 0 && S.mode !== 'batch' && S.mode !== 'exclude') {
     startHandle(h, sx, sy); mouseDown = true; mouseMoved = false; return;
   }
-  if (S.mode === 'batch') {
+  if (S.mode === 'batch' || S.mode === 'exclude') {
     startDragRect(sx, sy); mouseDown = true; mouseMoved = false; return;
   }
   mouseDown = true; mouseMoved = false;
@@ -1168,7 +1311,6 @@ canvas.addEventListener('wheel', e => {
   render();
 }, { passive: false });
 
-/* 缩放 */
 function zoomBy(f) {
   const cw = wrap.clientWidth / 2, ch = wrap.clientHeight / 2;
   const imgX = (cw - S.view.tx) / S.view.scale;
@@ -1185,7 +1327,7 @@ $('btnReset').onclick = () => fitView();
 /* 初始化 */
 resize();
 render();
-status('上传 → 拖 A/B 生成网格 → 点"识别文字" → 点色块高亮 / 点格子预览 OCR', 8000);
+status('上传 → 拖 A/B + 行列/总格 生成网格 → 屏蔽水印区 → 识别文字 → 点色块高亮', 8000);
 
 let lastTouchEnd = 0;
 document.addEventListener('touchend', e => {
