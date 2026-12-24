@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>拼豆图纸高亮器 v2</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#141414;color:#ddd;font-family:-apple-system,"PingFang SC",sans-serif;overflow:hidden}
+  #toolbar{position:fixed;top:0;left:0;right:0;z-index:20;background:#1c1c1cee;backdrop-filter:blur(8px);
+    padding:6px 8px;padding-top:calc(6px + env(safe-area-inset-top));
+    display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px;border-bottom:1px solid #333}
+  #toolbar button,#toolbar input,#toolbar select{font-size:12px;padding:5px 8px;border-radius:6px;
+    border:1px solid #444;background:#2a2a2a;color:#eee;outline:none}
+  #toolbar button:active{background:#0a6}
+  #toolbar button.primary{background:#0a6;border-color:#0a6;color:#fff}
+  #toolbar button.on{background:#066;border-color:#0ff}
+  #toolbar input[type=number]{width:46px}
+  #toolbar input#urlInput{flex:1;min-width:120px}
+  #toolbar input[type=range]{width:80px;padding:0;background:transparent;border:none}
+  #toolbar label{display:inline-flex;align-items:center;gap:3px}
+  #toolbar .sep{width:1px;height:20px;background:#444;margin:0 2px}
+  #canvasWrap{position:absolute;top:0;left:0;right:0;bottom:0;overflow:hidden;touch-action:none}
+  #canvas{display:block;position:absolute;top:0;left:0}
+  #palette{position:fixed;left:0;right:0;bottom:0;z-index:15;background:#1a1a1aee;backdrop-filter:blur(8px);
+    padding:4px 6px;padding-bottom:calc(4px + env(safe-area-inset-bottom));
+    display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;border-top:1px solid #333;
+    scrollbar-width:thin;min-height:96px;align-items:center}
+  #palette::-webkit-scrollbar{height:5px}
+  #palette::-webkit-scrollbar-thumb{background:#555;border-radius:3px}
+  .cbtn{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;
+    padding:4px 5px;border-radius:8px;border:2px solid #333;background:#222;color:#ddd;
+    font-size:10px;cursor:pointer;min-width:64px}
+  .cbtn.on{border-color:#0ff;background:#033;box-shadow:0 0 6px #0ff6}
+  .cbtn .sw{width:36px;height:36px;border-radius:4px;border:1px solid #0006}
+  .cbtn .cnt{font-weight:bold;font-size:10px}
+  .cbtn .hex{font-size:9px;font-family:monospace;color:#aaa}
+  #status{position:fixed;left:8px;top:calc(76px + env(safe-area-inset-top));z-index:18;
+    background:#000c;padding:5px 10px;border-radius:8px;font-size:12px;line-height:1.5;
+    max-width:78vw;pointer-events:none;display:none}
+  #status.show{display:block}
+  #lockOverlay{position:fixed;inset:0;z-index:19;display:none;background:transparent}
+  #lockOverlay.show{display:block}
+  #hud{position:fixed;right:8px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:16;
+    background:#000c;padding:5px 9px;border-radius:8px;font-size:11px;pointer-events:none;display:none}
+  #hud.show{display:block}
+  #fileInput{display:none}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <button id="btnUpload" class="primary">📁 上传</button>
+  <button id="btnPaste">📋 粘贴</button>
+  <input id="urlInput" placeholder="图片直链 / 小红书图片链接">
+  <button id="btnLoadUrl">加载</button>
+  <span class="sep"></span>
+  <button id="btnAutoDetect">🔍 自动检测网格</button>
+  <label>列<input id="colInput" type="number" min="1" max="300"></label>
+  <label>行<input id="rowInput" type="number" min="1" max="300"></label>
+  <label>边距%<input id="marginInput" type="number" min="0" max="30" value="0"></label>
+  <button id="btnApplyGrid">应用网格</button>
+  <span class="sep"></span>
+  <label>亮度<input id="brightnessInput" type="range" min="20" max="150" value="100" step="5"></label>
+  <button id="btnFlipH">↔ 水平镜像</button>
+  <button id="btnFlipV">↕ 垂直镜像</button>
+  <span class="sep"></span>
+  <button id="btnZoomReset">↺ 复位</button>
+  <button id="btnToggleDone">✔ 已拼模式</button>
+  <button id="btnToggleGrid">▦ 网格线</button>
+  <button id="btnClearSel">✖ 取消选择</button>
+  <label><input id="lockTouch" type="checkbox">锁触摸</label>
+</div>
+
+<div id="canvasWrap"><canvas id="canvas"></canvas></div>
+<div id="palette"></div>
+<div id="status"></div>
+<div id="hud"></div>
+<div id="lockOverlay"></div>
+<input type="file" id="fileInput" accept="image/*">
+
+<script>
+"use strict";
+
+/* ============================================================
+   状态
+   ============================================================ */
+const S = {
+  image: null,
+  imgData: null,
+  grid: { cols:0, rows:0, x0:0, y0:0, x1:0, y1:0, cellW:0, cellH:0, confirmed:false },
+  cells: [],
+  groups: [],
+  selected: -1,
+  view: { scale:1, tx:0, ty:0 },
+  showGrid: true,
+  doneMode: false,
+  lockTouch: false,
+  brightness: 100,
+  flipH: false,
+  flipV: false
+};
+
+const $ = id => document.getElementById(id);
+const statusEl = $('status'), hudEl = $('hud');
+let statusTimer = null;
+
+function status(msg, dur = 2500) {
+  statusEl.textContent = msg;
+  statusEl.classList.add('show');
+  clearTimeout(statusTimer);
+  if (dur > 0) statusTimer = setTimeout(() => statusEl.classList.remove('show'), dur);
+}
+function hud(msg) {
+  if (!msg) { hudEl.classList.remove('show'); return; }
+  hudEl.textContent = msg; hudEl.classList.add('show');
+}
+function colorDist(a, b) {
+  const dr = a[0]-b[0], dg = a[1]-b[1], db = a[2]-b[2];
+  return Math.sqrt(dr*dr + dg*dg + db*db);
+}
+function rgbStr(c, a=1) {
+  return a >= 1 ? `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`
+                : `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+}
+function rgbToHex(rgb) {
+  return '#' + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+/* ============================================================
+   Canvas 与视图
+   ============================================================ */
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const wrap = $('canvasWrap');
+let DPR = Math.min(window.devicePixelRatio || 2, 3);
+
+function resizeCanvas() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  canvas.width = w * DPR;
+  canvas.height = h * DPR;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  render();
+}
+window.addEventListener('resize', resizeCanvas);
+
+function fitView() {
+  if (!S.image) return;
+  const cw = wrap.clientWidth, ch = wrap.clientHeight;
+  const topPad = 70, botPad = 110;
+  const availW = cw - 20, availH = ch - topPad - botPad;
+  const sx = availW / S.image.width, sy = availH / S.image.height;
+  const s = Math.min(sx, sy, 3);
+  S.view.scale = s;
+  S.view.tx = (cw - S.image.width * s) / 2;
+  S.view.ty = topPad + (availH - S.image.height * s) / 2;
+  render();
+}
+
+/* ============================================================
+   图片加载
+   ============================================================ */
+function loadImageFromSrc(src) {
+  status('加载中…');
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = async () => {
+    S.image = img;
+    const oc = document.createElement('canvas');
+    oc.width = img.width; oc.height = img.height;
+    const octx = oc.getContext('2d', { willReadFrequently: true });
+    octx.drawImage(img, 0, 0);
+    try {
+      S.imgData = octx.getImageData(0, 0, img.width, img.height);
+    } catch (e) {
+      status('图片跨域受限，无法采样像素。请改为本地保存后上传。', 5000);
+      S.imgData = null;
+    }
+    S.grid.confirmed = false;
+    S.cells = []; S.groups = []; S.selected = -1;
+    S.flipH = false; S.flipV = false;
+    $('btnFlipH').classList.remove('on');
+    $('btnFlipV').classList.remove('on');
+    buildPalette();
+    resizeCanvas();
+    fitView();
+    if (S.imgData) {
+      status(`已加载 ${img.width}×${img.height}，正在自动检测网格…`, 2000);
+      setTimeout(() => autoDetectGrid(true), 60);
+    } else {
+      status(`已加载 ${img.width}×${img.height}（仅显示，无法采样颜色）`, 4000);
+    }
+  };
+  img.onerror = () => {
+    status('图片加载失败。若为小红书网页链接，请复制图片直链或保存图片后上传。', 5000);
+  };
+  img.src = src;
+}
+
+$('fileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  loadImageFromSrc(url);
+  e.target.value = '';
+});
+$('btnUpload').addEventListener('click', () => $('fileInput').click());
+
+$('btnPaste').addEventListener('click', async () => {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.read) {
+      status('浏览器不支持剪贴板读取，请长按画布按 Cmd+V 粘贴', 4000);
+      return;
+    }
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const imgType = it.types.find(t => t.startsWith('image/'));
+      if (imgType) {
+        const blob = await it.getType(imgType);
+        loadImageFromSrc(URL.createObjectURL(blob));
+        return;
+      }
+    }
+    status('剪贴板中没有图片', 2500);
+  } catch (e) {
+    status('粘贴失败：' + e.message + '。可长按画布按 Cmd+V', 4000);
+  }
+});
+
+document.addEventListener('paste', e => {
+  const items = e.clipboardData && e.clipboardData.items;
+  if (!items) return;
+  for (const it of items) {
+    if (it.type.startsWith('image/')) {
+      const f = it.getAsFile();
+      if (f) { loadImageFromSrc(URL.createObjectURL(f)); e.preventDefault(); return; }
+    }
+  }
+});
+
+const PROXIES = [
+  u => `https://wsrv.nl/?url=${encodeURIComponent(u)}&output=jpg&we&n=-1`,
+  u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  u => u
+];
+
+function looksLikeWebPage(u) {
+  return /xiaohongshu\.com\/.*\/(item|discovery|explore)|xhslink\.com/i.test(u)
+      && !/\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(u);
+}
+
+$('btnLoadUrl').addEventListener('click', async () => {
+  let url = $('urlInput').value.trim();
+  if (!url) { status('请输入图片链接', 2000); return; }
+  const m = url.match(/https?:\/\/[^\s，。、]+/i);
+  if (m) url = m[0];
+
+  if (looksLikeWebPage(url)) {
+    status('检测到小红书网页链接：前端无法解析页面。请在小红书网页版右键图片→复制图片地址，或保存图片后上传。将尝试通过代理直连…', 6000);
+  } else {
+    status('通过代理加载…', 2500);
+  }
+
+  for (let i = 0; i < PROXIES.length; i++) {
+    const src = PROXIES[i](url);
+    try { await tryLoadImage(src); return; }
+    catch (e) { /* next */ }
+  }
+  status('加载失败：请确认是图片直链，或保存图片后上传/粘贴。', 5000);
+});
+
+function tryLoadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => reject(new Error('timeout')), 15000);
+    img.onload = () => { clearTimeout(timer); loadImageFromSrc(src); resolve(); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error('error')); };
+    img.src = src;
+  });
+}
+
+/* ============================================================
+   网格自动检测
+   ============================================================ */
+function autoDetectGrid(silent = false) {
+  if (!S.imgData) { if (!silent) status('无可采样图像', 2000); return; }
+  const { width: W, height: H, data } = S.imgData;
+  const scale = Math.min(1, 600 / W);
+  const sw = Math.max(1, Math.floor(W * scale));
+  const sh = Math.max(1, Math.floor(H * scale));
+  const colScore = new Float32Array(sw);
+  const rowScore = new Float32Array(sh);
+  const stepX = Math.max(1, Math.floor(1/scale));
+  const stepY = Math.max(1, Math.floor(1/scale));
+
+  for (let y = 0; y < H; y += stepY) {
+    const sy = Math.floor(y * scale);
+    for (let x = 1; x < W - 1; x++) {
+      const sx = Math.floor(x * scale);
+      const iC = (y * W + x) * 4;
+      const iL = (y * W + x - 1) * 4;
+      const iR = (y * W + x + 1) * 4;
+      const lumC = 0.299*data[iC] + 0.587*data[iC+1] + 0.114*data[iC+2];
+      const lumL = 0.299*data[iL] + 0.587*data[iL+1] + 0.114*data[iL+2];
+      const lumR = 0.299*data[iR] + 0.587*data[iR+1] + 0.114*data[iR+2];
+      const d = (lumL + lumR) / 2 - lumC;
+      if (d > 25) colScore[sx] += d;
+    }
+  }
+  for (let y = 1; y < H - 1; y++) {
+    const sy = Math.floor(y * scale);
+    for (let x = 0; x < W; x += stepX) {
+      const sx = Math.floor(x * scale);
+      const iC = (y * W + x) * 4;
+      const iT = ((y-1) * W + x) * 4;
+      const iB = ((y+1) * W + x) * 4;
+      const lumC = 0.299*data[iC] + 0.587*data[iC+1] + 0.114*data[iC+2];
+      const lumT = 0.299*data[iT] + 0.587*data[iT+1] + 0.114*data[iT+2];
+      const lumB = 0.299*data[iB] + 0.587*data[iB+1] + 0.114*data[iB+2];
+      const d = (lumT + lumB) / 2 - lumC;
+      if (d > 25) rowScore[sy] += d;
+    }
+  }
+
+  function findPeaks(arr, minDist) {
+    let max = 0;
+    for (let i = 0; i < arr.length; i++) if (arr[i] > max) max = arr[i];
+    if (max <= 0) return [];
+    const th = max * 0.35;
+    const peaks = [];
+    for (let i = 1; i < arr.length - 1; i++) {
+      if (arr[i] > th && arr[i] >= arr[i-1] && arr[i] >= arr[i+1]) {
+        if (peaks.length === 0 || i - peaks[peaks.length-1] >= minDist) {
+          peaks.push(i);
+        } else if (arr[i] > arr[peaks[peaks.length-1]]) {
+          peaks[peaks.length-1] = i;
+        }
+      }
+    }
+    return peaks;
+  }
+
+  const minD = Math.max(4, Math.floor(sw / 120));
+  const colPeaks = findPeaks(colScore, minD);
+  const rowPeaks = findPeaks(rowScore, minD);
+
+  if (colPeaks.length < 2 || rowPeaks.length < 2) {
+    status('自动检测失败，请手动输入列数/行数后点“应用网格”', 3500);
+    return;
+  }
+
+  const x0 = Math.round(colPeaks[0] / scale);
+  const x1 = Math.round(colPeaks[colPeaks.length-1] / scale);
+  const y0 = Math.round(rowPeaks[0] / scale);
+  const y1 = Math.round(rowPeaks[rowPeaks.length-1] / scale);
+  const cols = colPeaks.length - 1;
+  const rows = rowPeaks.length - 1;
+
+  $('colInput').value = cols;
+  $('rowInput').value = rows;
+  $('marginInput').value = 0;
+
+  applyGridWithBounds(cols, rows, x0, y0, x1, y1);
+  status(`检测到网格：${cols}×${rows}，边界 (${x0},${y0})-(${x1},${y1})。可手动微调后重新应用。`, 4000);
+}
+
+$('btnAutoDetect').addEventListener('click', () => autoDetectGrid(false));
+
+/* ============================================================
+   网格应用 + 颜色采样
+   ============================================================ */
+$('btnApplyGrid').addEventListener('click', () => {
+  const cols = parseInt($('colInput').value);
+  const rows = parseInt($('rowInput').value);
+  const margin = Math.max(0, Math.min(30, parseFloat($('marginInput').value) || 0)) / 100;
+  if (!cols || !rows || cols < 1 || rows < 1) { status('请输入有效列数/行数', 2000); return; }
+  if (!S.image) { status('请先加载图片', 2000); return; }
+  const mx = Math.round(S.image.width * margin);
+  const my = Math.round(S.image.height * margin);
+  applyGridWithBounds(cols, rows, mx, my, S.image.width - mx, S.image.height - my);
+});
+
+function applyGridWithBounds(cols, rows, x0, y0, x1, y1) {
+  S.grid = { cols, rows, x0, y0, x1, y1, cellW: (x1 - x0) / cols, cellH: (y1 - y0) / rows, confirmed: true };
+  sampleAllCells();
+  clusterColors();
+  buildPalette();
+  render();
+  status(`网格 ${cols}×${rows} 已应用，共 ${S.cells.filter(c=>c.rgb).length} 个有效格子`, 3000);
+}
+
+function sampleAllCells() {
+  S.cells = [];
+  if (!S.imgData) return;
+  const { cols, rows, x0, y0, cellW, cellH } = S.grid;
+  const W = S.imgData.width, H = S.imgData.height, data = S.imgData.data;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + (c + 0.5) * cellW;
+      const cy = y0 + (r + 0.5) * cellH;
+      const rx = Math.max(1, Math.floor(cellW * 0.2));
+      const ry = Math.max(1, Math.floor(cellH * 0.2));
+      const samples = [];
+      for (let dy = -ry; dy <= ry; dy++) {
+        for (let dx = -rx; dx <= rx; dx++) {
+          const px = Math.round(cx + dx), py = Math.round(cy + dy);
+          if (px < 0 || py < 0 || px >= W || py >= H) continue;
+          const i = (py * W + px) * 4;
+          const rr = data[i], gg = data[i+1], bb = data[i+2];
+          const lum = 0.299*rr + 0.587*gg + 0.114*bb;
+          if (lum < 25 || lum > 245) continue;
+          samples.push([rr, gg, bb]);
+        }
+      }
+      let rgb = null;
+      if (samples.length >= 3) {
+        samples.sort((a,b) => (a[0]+a[1]+a[2]) - (b[0]+b[1]+b[2]));
+        const med = samples[Math.floor(samples.length / 2)];
+        rgb = [med[0], med[1], med[2]];
+      }
+      S.cells.push({
+        c, r, x: x0 + c * cellW, y: y0 + r * cellH,
+        w: cellW, h: cellH, rgb, group: -1, done: false
+      });
+    }
+  }
+}
+
+/* ============================================================
+   颜色聚类
+   ============================================================ */
+function clusterColors(threshold = 55) {
+  S.groups = [];
+  for (const cell of S.cells) {
+    if (!cell.rgb) { cell.group = -1; continue; }
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < S.groups.length; i++) {
+      const d = colorDist(cell.rgb, S.groups[i].rgb);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0 && bd < threshold) {
+      const g = S.groups[best];
+      const n = g.count;
+      g.rgb = [
+        (g.rgb[0]*n + cell.rgb[0]) / (n+1),
+        (g.rgb[1]*n + cell.rgb[1]) / (n+1),
+        (g.rgb[2]*n + cell.rgb[2]) / (n+1)
+      ];
+      g.count++;
+      g.cells.push(cell);
+      cell.group = best;
+    } else {
+      cell.group = S.groups.length;
+      S.groups.push({ rgb: [...cell.rgb], count: 1, cells: [cell] });
+    }
+  }
+  const MIN = 2;
+  const small = S.groups.filter(g => g.count < MIN);
+  if (small.length) {
+    for (const g of small) {
+      let best = null, bd = Infinity;
+      for (const gb of S.groups) {
+        if (gb === g || gb.count < MIN) continue;
+        const d = colorDist(g.rgb, gb.rgb);
+        if (d < bd) { bd = d; best = gb; }
+      }
+      if (best) {
+        for (const c of g.cells) { best.cells.push(c); best.count++; }
+        g.cells = []; g.count = 0;
+      }
+    }
+    S.groups = S.groups.filter(g => g.cells.length > 0);
+  }
+  S.groups.sort((a, b) => b.count - a.count);
+  S.groups.forEach((g, i) => g.cells.forEach(c => c.group = i));
+}
+
+/* ============================================================
+   色板（显示编号 / Hex / 数量）
+   ============================================================ */
+function buildPalette() {
+  const el = $('palette');
+  el.innerHTML = '';
+  if (!S.groups.length) {
+    el.innerHTML = '<div style="color:#666;font-size:12px;padding:8px">加载图纸并应用网格后，这里会显示颜色分组与颜色代码。</div>';
+    return;
+  }
+  S.groups.forEach((g, i) => {
+    const b = document.createElement('div');
+    b.className = 'cbtn' + (i === S.selected ? ' on' : '');
+    const sw = document.createElement('div');
+    sw.className = 'sw';
+    sw.style.background = rgbStr(g.rgb);
+    const lbl = document.createElement('div');
+    lbl.textContent = '#' + (i+1);
+    const hex = document.createElement('div');
+    hex.className = 'hex';
+    hex.textContent = rgbToHex(g.rgb);
+    const cnt = document.createElement('div');
+    cnt.className = 'cnt';
+    cnt.textContent = g.count + '颗';
+    b.append(sw, lbl, hex, cnt);
+    b.addEventListener('click', () => selectGroup(i));
+    el.append(b);
+  });
+}
+
+function selectGroup(i) {
+  S.selected = (S.selected === i) ? -1 : i;
+  S.doneMode = false;
+  $('btnToggleDone').classList.remove('on');
+  buildPalette();
+  render();
+  if (S.selected >= 0) {
+    const g = S.groups[S.selected];
+    hud(`已选 #${S.selected+1}  ${rgbToHex(g.rgb)}  ${g.count} 颗`);
+  } else {
+    hud('');
+  }
+}
+
+/* ============================================================
+   渲染（支持亮度、水平/垂直镜像）
+   ============================================================ */
+function render() {
+  const cw = canvas.width, ch = canvas.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(0, 0, cw, ch);
+
+  if (!S.image) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = '#555';
+    ctx.font = '16px -apple-system';
+    ctx.textAlign = 'center';
+    ctx.fillText('请上传 / 粘贴 / 输入图片链接', wrap.clientWidth/2, wrap.clientHeight/2);
+    return;
+  }
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.translate(S.view.tx, S.view.ty);
+  ctx.scale(S.view.scale, S.view.scale);
+
+  // 镜像变换：在视图变换后应用
+  if (S.flipH) {
+    ctx.translate(S.image.width, 0);
+    ctx.scale(-1, 1);
+  }
+  if (S.flipV) {
+    ctx.translate(0, S.image.height);
+    ctx.scale(1, -1);
+  }
+
+  // 原图（带亮度）
+  ctx.filter = `brightness(${S.brightness}%)`;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(S.image, 0, 0);
+  ctx.filter = 'none';
+
+  if (S.grid.confirmed && S.cells.length) {
+    const sel = S.selected;
+
+    // 非选中颜色弱化
+    if (sel >= 0 && !S.doneMode) {
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      for (const c of S.cells) {
+        if (c.group === sel) continue;
+        if (c.group < 0 && !c.rgb) continue;
+        ctx.fillRect(c.x, c.y, c.w, c.h);
+      }
+    }
+
+    // 已拼遮罩
+    if (S.cells.some(c => c.done)) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      for (const c of S.cells) {
+        if (c.done) ctx.fillRect(c.x, c.y, c.w, c.h);
+      }
+    }
+
+    // 选中颜色描边
+    if (sel >= 0) {
+      const g = S.groups[sel];
+      ctx.strokeStyle = '#00ffff';
+      ctx.lineWidth = Math.max(0.6, 1 / S.view.scale);
+      for (const c of g.cells) {
+        if (c.done) continue;
+        ctx.strokeRect(c.x + 0.5/S.view.scale, c.y + 0.5/S.view.scale,
+                       c.w - 1/S.view.scale, c.h - 1/S.view.scale);
+      }
+    }
+
+    // 网格线
+    if (S.showGrid) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+      ctx.lineWidth = Math.max(0.4, 0.6 / S.view.scale);
+      const { x0, y0, x1, y1, cols, rows, cellW, cellH } = S.grid;
+      for (let c = 0; c <= cols; c++) {
+        const x = x0 + c * cellW;
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+      }
+      for (let r = 0; r <= rows; r++) {
+        const y = y0 + r * cellH;
+        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(200,30,30,0.6)';
+      ctx.lineWidth = Math.max(0.7, 1.4 / S.view.scale);
+      for (let c = 0; c <= cols; c += 10) {
+        const x = x0 + c * cellW;
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+      }
+      for (let r = 0; r <= rows; r += 10) {
+        const y = y0 + r * cellH;
+        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      }
+    }
+  }
+}
+
+/* ============================================================
+   交互
+   ============================================================ */
+let touch = { mode:null, lastX:0, lastY:0, pinchDist:0, pinchScale:0, startX:0, startY:0, moved:false };
+
+function screenToImage(sx, sy) {
+  let x = (sx - S.view.tx) / S.view.scale;
+  let y = (sy - S.view.ty) / S.view.scale;
+  if (S.flipH) x = S.image.width - x;
+  if (S.flipV) y = S.image.height - y;
+  return { x, y };
+}
+function findCell(imgX, imgY) {
+  if (!S.grid.confirmed) return null;
+  const { x0, y0, cellW, cellH, cols, rows } = S.grid;
+  const c = Math.floor((imgX - x0) / cellW);
+  const r = Math.floor((imgY - y0) / cellH);
+  if (c < 0 || r < 0 || c >= cols || r >= rows) return null;
+  return S.cells[r * cols + c];
+}
+
+function handleTap(sx, sy) {
+  if (S.lockTouch) return;
+  const p = screenToImage(sx, sy);
+  const cell = findCell(p.x, p.y);
+  if (S.doneMode) {
+    if (cell) {
+      cell.done = !cell.done;
+      render();
+      const doneCount = S.cells.filter(c => c.done).length;
+      hud(`已拼 ${doneCount} / ${S.cells.filter(c=>c.rgb).length}`);
+    }
+    return;
+  }
+  if (cell && cell.group >= 0) selectGroup(cell.group);
+}
+
+canvas.addEventListener('touchstart', e => {
+  if (S.lockTouch) return;
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    touch.mode = 'pan';
+    touch.lastX = e.touches[0].clientX;
+    touch.lastY = e.touches[0].clientY;
+    touch.startX = touch.lastX; touch.startY = touch.lastY;
+    touch.moved = false;
+  } else if (e.touches.length === 2) {
+    touch.mode = 'pinch';
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    touch.pinchDist = Math.hypot(dx, dy);
+    touch.pinchScale = S.view.scale;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  if (S.lockTouch) return;
+  e.preventDefault();
+  if (touch.mode === 'pan' && e.touches.length === 1) {
+    const dx = e.touches[0].clientX - touch.lastX;
+    const dy = e.touches[0].clientY - touch.lastY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) touch.moved = true;
+    S.view.tx += dx; S.view.ty += dy;
+    touch.lastX = e.touches[0].clientX;
+    touch.lastY = e.touches[0].clientY;
+    render();
+  } else if (touch.mode === 'pinch' && e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.hypot(dx, dy);
+    const ratio = dist / touch.pinchDist;
+    const newScale = Math.max(0.2, Math.min(10, touch.pinchScale * ratio));
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const imgX = (cx - S.view.tx) / S.view.scale;
+    const imgY = (cy - S.view.ty) / S.view.scale;
+    S.view.scale = newScale;
+    S.view.tx = cx - imgX * newScale;
+    S.view.ty = cy - imgY * newScale;
+    render();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+  if (S.lockTouch) return;
+  if (touch.mode === 'pan' && !touch.moved) handleTap(touch.startX, touch.startY);
+  if (e.touches.length === 0) touch.mode = null;
+}, { passive: false });
+
+let lastTapTime = 0;
+canvas.addEventListener('touchend', e => {
+  if (S.lockTouch) return;
+  const now = Date.now();
+  if (now - lastTapTime < 320 && touch.mode !== 'pinch') fitView();
+  lastTapTime = now;
+});
+
+let mouseDown = false, mouseMoved = false, mouseLast = {x:0,y:0}, mouseStart = {x:0,y:0};
+canvas.addEventListener('mousedown', e => {
+  if (S.lockTouch) return;
+  mouseDown = true; mouseMoved = false;
+  mouseLast = {x: e.clientX, y: e.clientY};
+  mouseStart = {x: e.clientX, y: e.clientY};
+});
+canvas.addEventListener('mousemove', e => {
+  if (!mouseDown || S.lockTouch) return;
+  const dx = e.clientX - mouseLast.x, dy = e.clientY - mouseLast.y;
+  if (Math.abs(dx) + Math.abs(dy) > 3) mouseMoved = true;
+  S.view.tx += dx; S.view.ty += dy;
+  mouseLast = {x: e.clientX, y: e.clientY};
+  render();
+});
+canvas.addEventListener('mouseup', e => {
+  if (!mouseDown) return;
+  mouseDown = false;
+  if (!mouseMoved) {
+    const r = canvas.getBoundingClientRect();
+    handleTap(e.clientX - r.left, e.clientY - r.top);
+  }
+});
+canvas.addEventListener('wheel', e => {
+  if (S.lockTouch) return;
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 1/1.1;
+  const r = canvas.getBoundingClientRect();
+  const cx = e.clientX - r.left, cy = e.clientY - r.top;
+  const imgX = (cx - S.view.tx) / S.view.scale;
+  const imgY = (cy - S.view.ty) / S.view.scale;
+  S.view.scale = Math.max(0.2, Math.min(10, S.view.scale * factor));
+  S.view.tx = cx - imgX * S.view.scale;
+  S.view.ty = cy - imgY * S.view.scale;
+  render();
+}, { passive: false });
+
+/* ============================================================
+   工具栏
+   ============================================================ */
+$('btnZoomReset').addEventListener('click', () => fitView());
+
+$('btnToggleGrid').addEventListener('click', () => {
+  S.showGrid = !S.showGrid;
+  $('btnToggleGrid').classList.toggle('on', S.showGrid);
+  render();
+});
+$('btnToggleGrid').classList.add('on');
+
+$('btnToggleDone').addEventListener('click', () => {
+  S.doneMode = !S.doneMode;
+  $('btnToggleDone').classList.toggle('on', S.doneMode);
+  if (S.doneMode) {
+    S.selected = -1;
+    buildPalette();
+    hud('已拼模式：点击格子切换已拼状态');
+  } else {
+    hud('');
+  }
+  render();
+});
+
+$('brightnessInput').addEventListener('input', e => {
+  S.brightness = parseInt(e.target.value);
+  render();
+});
+
+$('btnFlipH').addEventListener('click', () => {
+  S.flipH = !S.flipH;
+  $('btnFlipH').classList.toggle('on', S.flipH);
+  render();
+});
+
+$('btnFlipV').addEventListener('click', () => {
+  S.flipV = !S.flipV;
+  $('btnFlipV').classList.toggle('on', S.flipV);
+  render();
+});
+
+$('btnClearSel').addEventListener('click', () => {
+  S.selected = -1;
+  buildPalette();
+  render();
+  hud('');
+});
+
+$('lockTouch').addEventListener('change', e => {
+  S.lockTouch = e.target.checked;
+  $('lockOverlay').classList.toggle('show', S.lockTouch);
+  if (S.lockTouch) status('已锁定触摸：屏幕不可操作，防误触。取消勾选恢复。', 2500);
+});
+
+$('lockOverlay').addEventListener('touchstart', e => { e.preventDefault(); }, { passive: false });
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { S.selected = -1; buildPalette(); render(); hud(''); }
+});
+
+/* ============================================================
+   初始化
+   ============================================================ */
+resizeCanvas();
+render();
+status('上传图纸或粘贴图片 → 自动检测网格 → 点色板颜色高亮', 5000);
+
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => {
+  const now = Date.now();
+  if (now - lastTouchEnd <= 300) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
+</script>
+</body>
+</html>
