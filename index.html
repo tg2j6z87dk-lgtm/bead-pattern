@@ -3,94 +3,200 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>拼豆图纸高亮器 v3 · 色号复用</title>
+<title>拼豆图纸高亮器 v5 · 分区界面</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:#141414;color:#ddd;font-family:-apple-system,"PingFang SC",sans-serif;overflow:hidden}
-  #toolbar{position:fixed;top:0;left:0;right:0;z-index:20;background:#1c1c1cee;backdrop-filter:blur(8px);
+
+  /* ===== 顶部工具栏（可折叠、可滚动） ===== */
+  #toolbar{
+    position:fixed;top:0;left:0;right:0;z-index:20;
+    background:#151515f2;backdrop-filter:blur(10px);
     padding:6px 8px;padding-top:calc(6px + env(safe-area-inset-top));
-    display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px;border-bottom:1px solid #333}
-  #toolbar button,#toolbar input,#toolbar select{font-size:12px;padding:5px 7px;border-radius:6px;
-    border:1px solid #444;background:#2a2a2a;color:#eee;outline:none}
-  #toolbar button:active{background:#0a6}
-  #toolbar button.primary{background:#0a6;border-color:#0a6;color:#fff}
-  #toolbar button.on{background:#066;border-color:#0ff}
-  #toolbar input[type=number]{width:48px}
-  #toolbar input#urlInput{flex:1;min-width:110px}
-  #toolbar input#schemeInput{width:90px}
-  #toolbar input[type=range]{width:78px;padding:0;background:transparent;border:none}
-  #toolbar label{display:inline-flex;align-items:center;gap:3px}
-  #toolbar .sep{width:1px;height:20px;background:#444;margin:0 2px}
+    border-bottom:2px solid #333;
+    display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;
+    max-height:46vh;overflow-y:auto;
+    font-size:12px;
+    transition:max-height .2s ease, padding .2s ease;
+  }
+  #toolbar.collapsed{
+    max-height:34px;overflow:hidden;padding-bottom:2px;
+  }
+  #toolbar.collapsed .zone{display:none}
+
+  #collapseBar{
+    display:flex;align-items:center;gap:8px;width:100%;
+    padding:2px 4px;
+  }
+  #collapseBar .appTitle{
+    font-weight:bold;color:#0ff;font-size:13px;letter-spacing:.5px;
+  }
+  #collapseBar button{
+    margin-left:auto;
+    background:#333;border:1px solid #555;color:#eee;
+    padding:3px 10px;border-radius:6px;font-size:12px;
+  }
+
+  /* ===== 功能区块 ===== */
+  .zone{
+    display:flex;align-items:center;gap:4px;flex-wrap:wrap;
+    padding:5px 7px;border-radius:9px;
+    border:1px solid var(--zc);
+    background:var(--zbg);
+  }
+  .zone .ztitle{
+    font-weight:bold;font-size:11px;color:#fff;
+    background:var(--zc);padding:2px 6px;border-radius:4px;
+    margin-right:2px;white-space:nowrap;
+  }
+  .zone button,.zone input,.zone label{
+    font-size:12px;padding:4px 7px;border-radius:6px;
+    border:1px solid #555;background:#242424;color:#eee;outline:none;
+  }
+  .zone button:active{background:var(--zc);color:#fff}
+  .zone button.on{background:var(--zc);border-color:#fff;color:#fff;box-shadow:0 0 6px var(--zc)}
+  .zone input[type=number]{width:48px}
+  .zone input#urlInput{flex:1;min-width:120px}
+  .zone input#schemeInput{width:82px}
+  .zone input[type=range]{width:76px;padding:0;border:none;background:transparent}
+  .zone label{display:inline-flex;align-items:center;gap:3px;border:none;background:transparent;padding:2px 3px}
+  .zone .info{
+    font-family:monospace;font-size:11px;color:#fff;
+    background:rgba(0,0,0,.45);padding:2px 6px;border-radius:4px;
+    border:1px dashed var(--zc);white-space:nowrap;
+  }
+
+  /* 区块配色 */
+  .zone-load  { --zc:#2196f3; --zbg:rgba(33,150,243,.14); }
+  .zone-calib { --zc:#ff9800; --zbg:rgba(255,152,0,.14); }
+  .zone-color { --zc:#4caf50; --zbg:rgba(76,175,80,.14); }
+  .zone-view  { --zc:#ab47bc; --zbg:rgba(171,71,188,.14); }
+  .zone-mode  { --zc:#e91e63; --zbg:rgba(233,30,99,.14); }
+
+  /* ===== 画布 ===== */
   #canvasWrap{position:absolute;top:0;left:0;right:0;bottom:0;overflow:hidden;touch-action:none}
   #canvas{display:block;position:absolute;top:0;left:0}
-  #palette{position:fixed;left:0;right:0;bottom:0;z-index:15;background:#1a1a1aee;backdrop-filter:blur(8px);
-    padding:4px 6px;padding-bottom:calc(4px + env(safe-area-inset-bottom));
-    display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;border-top:1px solid #333;
-    scrollbar-width:thin;min-height:104px;align-items:center}
+
+  /* ===== 底部色板区 ===== */
+  #paletteWrap{
+    position:fixed;left:0;right:0;bottom:0;z-index:15;
+    background:#161616f2;backdrop-filter:blur(10px);
+    border-top:2px solid #2e7d32;
+    padding:2px 6px;padding-bottom:calc(4px + env(safe-area-inset-bottom));
+  }
+  #paletteHeader{
+    display:flex;align-items:center;justify-content:space-between;
+    font-size:11px;color:#8fd;padding:2px 4px 3px;
+  }
+  #palette{
+    display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;
+    scrollbar-width:thin;min-height:96px;align-items:center;
+    padding-bottom:2px;
+  }
   #palette::-webkit-scrollbar{height:5px}
   #palette::-webkit-scrollbar-thumb{background:#555;border-radius:3px}
-  .cbtn{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;
+  .cbtn{
+    flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;
     padding:4px 5px;border-radius:8px;border:2px solid #333;background:#222;color:#ddd;
-    font-size:10px;cursor:pointer;min-width:72px}
+    font-size:10px;cursor:pointer;min-width:72px;
+  }
   .cbtn.on{border-color:#0ff;background:#033;box-shadow:0 0 6px #0ff6}
-  .cbtn .sw{width:36px;height:36px;border-radius:4px;border:1px solid #0006}
-  .cbtn .code{width:64px;text-align:center;font-size:11px;padding:2px 3px;border-radius:4px;
-    border:1px solid #555;background:#111;color:#fff;font-family:monospace}
+  .cbtn .sw{width:34px;height:34px;border-radius:4px;border:1px solid #0006}
+  .cbtn .code{
+    width:62px;text-align:center;font-size:11px;padding:2px 3px;border-radius:4px;
+    border:1px solid #555;background:#111;color:#fff;font-family:monospace;
+  }
   .cbtn .hex{font-size:9px;font-family:monospace;color:#aaa}
   .cbtn .cnt{font-weight:bold;font-size:10px}
-  #status{position:fixed;left:8px;top:calc(88px + env(safe-area-inset-top));z-index:18;
-    background:#000c;padding:5px 10px;border-radius:8px;font-size:12px;line-height:1.5;
-    max-width:82vw;pointer-events:none;display:none}
+
+  /* ===== 状态与 HUD ===== */
+  #status{
+    position:fixed;left:8px;top:calc(96px + env(safe-area-inset-top));z-index:18;
+    background:#000d;padding:6px 10px;border-radius:8px;
+    border-left:4px solid #ffeb3b;
+    font-size:12px;line-height:1.5;max-width:84vw;
+    pointer-events:none;display:none;
+  }
   #status.show{display:block}
+  #hud{
+    position:fixed;right:8px;bottom:calc(124px + env(safe-area-inset-bottom));z-index:16;
+    background:#003c3cdd;border:1px solid #0ff;
+    padding:5px 9px;border-radius:8px;font-size:11px;
+    color:#aff;pointer-events:none;display:none;
+  }
+  #hud.show{display:block}
   #lockOverlay{position:fixed;inset:0;z-index:19;display:none;background:transparent}
   #lockOverlay.show{display:block}
-  #hud{position:fixed;right:8px;bottom:calc(112px + env(safe-area-inset-bottom));z-index:16;
-    background:#000c;padding:5px 9px;border-radius:8px;font-size:11px;pointer-events:none;display:none}
-  #hud.show{display:block}
   #fileInput{display:none}
 </style>
 </head>
 <body>
 
 <div id="toolbar">
-  <button id="btnUpload" class="primary">📁 上传</button>
-  <button id="btnPaste">📋 粘贴</button>
-  <input id="urlInput" placeholder="图片直链 / 小红书图片链接">
-  <button id="btnLoadUrl">加载</button>
-  <span class="sep"></span>
+  <div id="collapseBar">
+    <span class="appTitle">🧩 拼豆图纸高亮器</span>
+    <button id="btnCollapseToolbar">收起工具栏 ▲</button>
+  </div>
 
-  <button id="btnAutoDetect">🔍 自动检测网格</button>
-  <label>列<input id="colInput" type="number" min="1" max="400"></label>
-  <label>行<input id="rowInput" type="number" min="1" max="400"></label>
-  <label>左%<input id="leftInput" type="number" min="0" max="50" step="0.1" value="0"></label>
-  <label>上%<input id="topInput" type="number" min="0" max="50" step="0.1" value="0"></label>
-  <label>右%<input id="rightInput" type="number" min="0" max="50" step="0.1" value="0"></label>
-  <label>下%<input id="bottomInput" type="number" min="0" max="50" step="0.1" value="0"></label>
-  <button id="btnApplyGrid">应用网格</button>
-  <label>阈值<input id="thresholdInput" type="number" min="10" max="120" value="42"></label>
-  <button id="btnRecluster">重新聚类</button>
-  <span class="sep"></span>
+  <!-- 🔵 图源 -->
+  <div class="zone zone-load">
+    <span class="ztitle">图源</span>
+    <button id="btnUpload" class="primary">📁 上传</button>
+    <button id="btnPaste">📋 粘贴</button>
+    <input id="urlInput" placeholder="图片直链 / 小红书图片链接">
+    <button id="btnLoadUrl">加载</button>
+  </div>
 
-  <input id="schemeInput" placeholder="方案名">
-  <button id="btnSaveScheme">保存方案</button>
-  <button id="btnLoadScheme">加载方案</button>
-  <button id="btnPickColor">🎯 图例取色读色号</button>
-  <span class="sep"></span>
+  <!-- 🟠 校准 -->
+  <div class="zone zone-calib">
+    <span class="ztitle">校准</span>
+    <button id="btnCalib">✎ 校准网格</button>
+    <button id="btnApplyCalib">✓ 应用校准</button>
+    <span id="calibInfo" class="info">未校准</span>
+  </div>
 
-  <label>亮度<input id="brightnessInput" type="range" min="20" max="150" value="100" step="5"></label>
-  <button id="btnFlipH">↔ 水平镜像</button>
-  <button id="btnFlipV">↕ 垂直镜像</button>
-  <span class="sep"></span>
+  <!-- 🟢 颜色与色号 -->
+  <div class="zone zone-color">
+    <span class="ztitle">颜色/色号</span>
+    <label>阈值<input id="thresholdInput" type="number" min="10" max="120" value="42"></label>
+    <button id="btnRecluster">重新聚类</button>
+    <input id="schemeInput" placeholder="方案名">
+    <button id="btnSaveScheme">保存方案</button>
+    <button id="btnLoadScheme">加载方案</button>
+    <button id="btnPickColor">🎯 图例取色读色号</button>
+  </div>
 
-  <button id="btnZoomReset">↺ 复位</button>
-  <button id="btnToggleDone">✔ 已拼模式</button>
-  <button id="btnToggleGrid">▦ 叠加网格线</button>
-  <button id="btnClearSel">✖ 取消选择</button>
-  <label><input id="lockTouch" type="checkbox">锁触摸</label>
+  <!-- 🟣 视图 -->
+  <div class="zone zone-view">
+    <span class="ztitle">视图</span>
+    <label>亮度<input id="brightnessInput" type="range" min="20" max="150" value="100" step="5"></label>
+    <button id="btnZoomIn">＋</button>
+    <button id="btnZoomOut">－</button>
+    <button id="btnZoomReset">↺ 复位</button>
+    <button id="btnFlipH">↔ 水平镜像</button>
+    <button id="btnFlipV">↕ 垂直镜像</button>
+  </div>
+
+  <!-- 🔴 拼装工具 -->
+  <div class="zone zone-mode">
+    <span class="ztitle">拼装</span>
+    <button id="btnToggleDone">✔ 已拼模式</button>
+    <button id="btnToggleGrid">▦ 叠加网格线</button>
+    <button id="btnClearSel">✖ 取消选择</button>
+    <label><input id="lockTouch" type="checkbox">锁触摸</label>
+  </div>
 </div>
 
 <div id="canvasWrap"><canvas id="canvas"></canvas></div>
-<div id="palette"></div>
+
+<div id="paletteWrap">
+  <div id="paletteHeader">
+    <span>🎨 色板（点击色块高亮整色，点色号框可改代码）</span>
+    <span id="paletteSummary"></span>
+  </div>
+  <div id="palette"></div>
+</div>
+
 <div id="status"></div>
 <div id="hud"></div>
 <div id="lockOverlay"></div>
@@ -105,19 +211,24 @@
 const S = {
   image: null,
   imgData: null,
-  grid: { cols:0, rows:0, x0:0, y0:0, x1:0, y1:0, cellW:0, cellH:0, confirmed:false },
+  calib: { x0:0, y0:0, cellW:0, cellH:0, x1:0, y1:0 },
+  calibrating: false,
+  dragHandle: -1,
+  dragOffset: {x:0,y:0},
+
+  grid: { cols:0, rows:0, x0:0, y0:0, cellW:0, cellH:0, confirmed:false },
   cells: [],
   groups: [],
   selected: -1,
   view: { scale:1, tx:0, ty:0 },
-  showGrid: false,          // 默认不叠加网格线
+  showGrid: false,
   doneMode: false,
   lockTouch: false,
   brightness: 100,
   flipH: false,
   flipV: false,
-  pickMode: false,          // 图例取色模式
-  mappingStore: [],         // [{rgb:[r,g,b], code:'A1'}]
+  pickMode: false,
+  mappingStore: [],
   pendingScheme: null
 };
 
@@ -170,8 +281,8 @@ window.addEventListener('resize', resizeCanvas);
 function fitView() {
   if (!S.image) return;
   const cw = wrap.clientWidth, ch = wrap.clientHeight;
-  const topPad = ($('toolbar').offsetHeight || 90) + 8;
-  const botPad = ($('palette').offsetHeight || 104) + 8;
+  const topPad = ($('toolbar').offsetHeight || 96) + 10;
+  const botPad = ($('paletteWrap').offsetHeight || 110) + 10;
   const availW = cw - 20, availH = Math.max(100, ch - topPad - botPad);
   const sx = availW / S.image.width, sy = availH / S.image.height;
   const s = Math.min(sx, sy, 3);
@@ -180,6 +291,14 @@ function fitView() {
   S.view.ty = topPad + (availH - S.image.height * s) / 2;
   render();
 }
+
+/* 折叠工具栏 */
+$('btnCollapseToolbar').addEventListener('click', () => {
+  const tb = $('toolbar');
+  const col = tb.classList.toggle('collapsed');
+  $('btnCollapseToolbar').textContent = col ? '展开工具栏 ▼' : '收起工具栏 ▲';
+  setTimeout(() => { resizeCanvas(); fitView(); }, 220);
+});
 
 /* ============================================================
    图片加载
@@ -200,13 +319,15 @@ function loadImageFromSrc(src) {
       status('图片跨域受限，无法采样像素。请保存到相册后上传。', 5000);
       S.imgData = null;
     }
+
     S.grid.confirmed = false;
     S.cells = []; S.groups = []; S.selected = -1;
     S.flipH = false; S.flipV = false;
-    S.pickMode = false;
+    S.pickMode = false; S.doneMode = false;
     $('btnFlipH').classList.remove('on');
     $('btnFlipV').classList.remove('on');
     $('btnPickColor').classList.remove('on');
+    $('btnToggleDone').classList.remove('on');
     buildPalette();
     resizeCanvas();
     fitView();
@@ -215,14 +336,19 @@ function loadImageFromSrc(src) {
       if (S.pendingScheme) {
         const obj = S.pendingScheme;
         S.pendingScheme = null;
+        S.calib = {...obj.calib};
         S.mappingStore = obj.mapping || [];
-        setSchemeInputs(obj);
-        setTimeout(() => applyGridFromInputs(), 60);
-        status(`已按方案恢复：${obj.cols}×${obj.rows}`, 3000);
+        S.calibrating = false;
+        $('btnCalib').classList.remove('on');
+        applyCalibration(false);
+        status('已按方案恢复校准并复用色号映射', 3500);
       } else {
         S.mappingStore = [];
-        status(`已加载 ${img.width}×${img.height}，正在增强检测网格…`, 2000);
-        setTimeout(() => autoDetectGrid(true), 60);
+        initCalibDefault();
+        S.calibrating = true;
+        $('btnCalib').classList.add('on');
+        status('校准模式：拖动 ①起点 ②首格右下 ③终点，微调后点“应用校准”', 5000);
+        render();
       }
     } else {
       status(`已加载 ${img.width}×${img.height}（仅显示）`, 4000);
@@ -308,165 +434,124 @@ function tryLoadImage(src) {
 }
 
 /* ============================================================
-   增强网格检测：暗线/亮线双通道 + 峰值 + 周期等距拟合
+   手动校准
    ============================================================ */
-function autoDetectGrid(silent = false) {
-  if (!S.imgData) { if (!silent) status('无可采样图像', 2000); return; }
-  const { width: W, height: H, data } = S.imgData;
-
-  const colDark = new Float32Array(W);
-  const colLight = new Float32Array(W);
-  const rowDark = new Float32Array(H);
-  const rowLight = new Float32Array(H);
-
-  const stepY = Math.max(1, Math.floor(H / 650));
-  const stepX = Math.max(1, Math.floor(W / 650));
-
-  // 列线得分
-  for (let y = 0; y < H; y += stepY) {
-    for (let x = 1; x < W - 1; x++) {
-      const iC = (y * W + x) * 4;
-      const iL = (y * W + x - 1) * 4;
-      const iR = (y * W + x + 1) * 4;
-      const lumC = 0.299*data[iC] + 0.587*data[iC+1] + 0.114*data[iC+2];
-      const lumL = 0.299*data[iL] + 0.587*data[iL+1] + 0.114*data[iL+2];
-      const lumR = 0.299*data[iR] + 0.587*data[iR+1] + 0.114*data[iR+2];
-      const dD = (lumL + lumR) / 2 - lumC;
-      const dL = lumC - (lumL + lumR) / 2;
-      if (dD > 18) colDark[x] += dD;
-      if (dL > 18) colLight[x] += dL;
-    }
-  }
-  // 行线得分
-  for (let y = 1; y < H - 1; y++) {
-    for (let x = 0; x < W; x += stepX) {
-      const iC = (y * W + x) * 4;
-      const iT = ((y-1) * W + x) * 4;
-      const iB = ((y+1) * W + x) * 4;
-      const lumC = 0.299*data[iC] + 0.587*data[iC+1] + 0.114*data[iC+2];
-      const lumT = 0.299*data[iT] + 0.587*data[iT+1] + 0.114*data[iT+2];
-      const lumB = 0.299*data[iB] + 0.587*data[iB+1] + 0.114*data[iB+2];
-      const dD = (lumT + lumB) / 2 - lumC;
-      const dL = lumC - (lumT + lumB) / 2;
-      if (dD > 18) rowDark[y] += dD;
-      if (dL > 18) rowLight[y] += dL;
-    }
-  }
-
-  const colRes = chooseAxis(detectLines(colDark), detectLines(colLight));
-  const rowRes = chooseAxis(detectLines(rowDark), detectLines(rowLight));
-
-  if (!colRes || !rowRes) {
-    status('自动检测失败：请手动输入列数/行数，并用左/上/右/下边距微调后点“应用网格”', 4500);
-    return;
-  }
-
-  const x0 = colRes.first, x1 = colRes.last;
-  const y0 = rowRes.first, y1 = rowRes.last;
-  const cols = colRes.count, rows = rowRes.count;
-
-  setMarginInputsFromBounds(x0, y0, x1, y1, W, H);
-  $('colInput').value = cols;
-  $('rowInput').value = rows;
-  applyGridWithBounds(cols, rows, x0, y0, x1, y1);
-  status(`检测到 ${cols}×${rows}，周期约 ${colRes.period.toFixed(1)}×${rowRes.period.toFixed(1)}px；可微调四边距后重新应用`, 4500);
-}
-
-function detectLines(score) {
-  const n = score.length;
-  if (n < 10) return null;
-  const sm = new Float32Array(n);
-  for (let i = 1; i < n - 1; i++) sm[i] = (score[i-1] + score[i]*2 + score[i+1]) / 4;
-
-  let max = 0;
-  for (let i = 0; i < n; i++) if (sm[i] > max) max = sm[i];
-  if (max <= 0) return null;
-  const th = max * 0.26;
-
-  const peaks = [];
-  const minDist = 3;
-  for (let i = 1; i < n - 1; i++) {
-    if (sm[i] > th && sm[i] >= sm[i-1] && sm[i] >= sm[i+1]) {
-      if (!peaks.length || i - peaks[peaks.length-1] >= minDist) {
-        peaks.push(i);
-      } else if (sm[i] > sm[peaks[peaks.length-1]]) {
-        peaks[peaks.length-1] = i;
-      }
-    }
-  }
-  if (peaks.length < 3) return null;
-
-  const diffs = [];
-  for (let i = 1; i < peaks.length; i++) diffs.push(peaks[i] - peaks[i-1]);
-  diffs.sort((a,b) => a-b);
-  const period = diffs[Math.floor(diffs.length / 2)];
-  if (period < 3) return null;
-
-  // 找最长等距序列
-  let bestSeq = null;
-  for (let i = 0; i < peaks.length; i++) {
-    const seq = [peaks[i]];
-    let expect = peaks[i] + period;
-    for (let j = i + 1; j < peaks.length; j++) {
-      if (peaks[j] > expect + period * 0.45) break;
-      if (Math.abs(peaks[j] - expect) <= period * 0.35) {
-        seq.push(peaks[j]);
-        expect += period;
-      }
-    }
-    if (!bestSeq || seq.length > bestSeq.length) bestSeq = seq;
-  }
-  if (!bestSeq || bestSeq.length < 2) return null;
-
-  const first = bestSeq[0], last = bestSeq[bestSeq.length - 1];
-  const count = bestSeq.length - 1;
-  const p = (last - first) / count;
-  return { first, last, count, period: p };
-}
-
-function chooseAxis(a, b) {
-  if (!a) return b;
-  if (!b) return a;
-  return a.count >= b.count ? a : b;
-}
-
-function setMarginInputsFromBounds(x0, y0, x1, y1, W, H) {
-  $('leftInput').value   = (x0 / W * 100).toFixed(2);
-  $('rightInput').value  = ((1 - x1 / W) * 100).toFixed(2);
-  $('topInput').value    = (y0 / H * 100).toFixed(2);
-  $('bottomInput').value = ((1 - y1 / H) * 100).toFixed(2);
-}
-
-/* ============================================================
-   网格应用 + 颜色采样（多子块投票，避文字/网格）
-   ============================================================ */
-function applyGridFromInputs() {
-  if (!S.image) { status('请先加载图片', 2000); return; }
-  const cols = parseInt($('colInput').value);
-  const rows = parseInt($('rowInput').value);
-  if (!cols || !rows || cols < 1 || rows < 1) { status('请输入有效列数/行数', 2000); return; }
+function initCalibDefault() {
   const W = S.image.width, H = S.image.height;
-  const l = clamp(parseFloat($('leftInput').value) || 0, 0, 50) / 100;
-  const t = clamp(parseFloat($('topInput').value) || 0, 0, 50) / 100;
-  const r = clamp(parseFloat($('rightInput').value) || 0, 0, 50) / 100;
-  const b = clamp(parseFloat($('bottomInput').value) || 0, 0, 50) / 100;
-  const x0 = W * l, y0 = H * t, x1 = W * (1 - r), y1 = H * (1 - b);
-  if (x1 - x0 < cols || y1 - y0 < rows) { status('边距过大，网格区域太小', 3000); return; }
-  applyGridWithBounds(cols, rows, x0, y0, x1, y1);
+  const est = Math.min(W, H) / 22;
+  const cw = Math.max(4, est), ch = Math.max(4, est);
+  S.calib = {
+    x0: W * 0.08, y0: H * 0.08,
+    cellW: cw, cellH: ch,
+    x1: W * 0.92, y1: H * 0.92
+  };
+  updateCalibInfo();
 }
 
-$('btnApplyGrid').addEventListener('click', applyGridFromInputs);
+function computeCalibCounts() {
+  const c = S.calib;
+  const cols = Math.max(1, Math.round((c.x1 - c.x0) / Math.max(1e-3, c.cellW)));
+  const rows = Math.max(1, Math.round((c.y1 - c.y0) / Math.max(1e-3, c.cellH)));
+  return { cols, rows };
+}
 
-function applyGridWithBounds(cols, rows, x0, y0, x1, y1) {
-  S.grid = { cols, rows, x0, y0, x1, y1, cellW: (x1 - x0) / cols, cellH: (y1 - y0) / rows, confirmed: true };
+function updateCalibInfo() {
+  if (!S.image) { $('calibInfo').textContent = '未校准'; return; }
+  const c = S.calib;
+  const { cols, rows } = computeCalibCounts();
+  const rw = cols * c.cellW, rh = rows * c.cellH;
+  const dx = (c.x1 - c.x0) - rw, dy = (c.y1 - c.y0) - rh;
+  $('calibInfo').textContent =
+    `${cols}列×${rows}行 | 首格${c.cellW.toFixed(1)}×${c.cellH.toFixed(1)} | 偏差${dx.toFixed(1)},${dy.toFixed(1)}`;
+}
+
+function calibHandles() {
+  const c = S.calib;
+  return [
+    { x: c.x0, y: c.y0, label: '①', color: '#0ff' },
+    { x: c.x0 + c.cellW, y: c.y0 + c.cellH, label: '②', color: '#ff0' },
+    { x: c.x1, y: c.y1, label: '③', color: '#f0f' }
+  ];
+}
+
+function imageToScreen(ix, iy) {
+  let x = ix, y = iy;
+  if (S.flipH) x = S.image.width - x;
+  if (S.flipV) y = S.image.height - y;
+  return { x: S.view.tx + x * S.view.scale, y: S.view.ty + y * S.view.scale };
+}
+function screenToImage(sx, sy) {
+  let x = (sx - S.view.tx) / S.view.scale;
+  let y = (sy - S.view.ty) / S.view.scale;
+  if (S.flipH) x = S.image.width - x;
+  if (S.flipV) y = S.image.height - y;
+  return { x, y };
+}
+
+function hitHandle(sx, sy) {
+  if (!S.calibrating) return -1;
+  const r = 24;
+  const hs = calibHandles();
+  for (let i = hs.length - 1; i >= 0; i--) {
+    const p = imageToScreen(hs[i].x, hs[i].y);
+    if (Math.hypot(sx - p.x, sy - p.y) <= r) return i;
+  }
+  return -1;
+}
+
+$('btnCalib').addEventListener('click', () => {
+  if (!S.image) { status('请先加载图片', 2000); return; }
+  S.calibrating = !S.calibrating;
+  $('btnCalib').classList.toggle('on', S.calibrating);
+  if (S.calibrating) {
+    if (S.grid.confirmed) {
+      S.calib.x0 = S.grid.x0;
+      S.calib.y0 = S.grid.y0;
+      S.calib.cellW = S.grid.cellW;
+      S.calib.cellH = S.grid.cellH;
+      const { cols, rows } = computeCalibCounts();
+      S.calib.x1 = S.grid.x0 + cols * S.grid.cellW;
+      S.calib.y1 = S.grid.y0 + rows * S.grid.cellH;
+    }
+    updateCalibInfo();
+    status('校准模式：拖动 ①起点 ②首格右下 ③终点，可先放大再精调', 4500);
+  } else {
+    status('已退出校准（未应用）', 2000);
+  }
+  render();
+});
+
+$('btnApplyCalib').addEventListener('click', () => {
+  if (!S.image) { status('请先加载图片', 2000); return; }
+  applyCalibration(true);
+});
+
+function applyCalibration(showMsg) {
+  const c = S.calib;
+  if (c.cellW < 1 || c.cellH < 1) { status('首格尺寸过小，请重新校准', 3000); return; }
+  const { cols, rows } = computeCalibCounts();
+  if (cols < 1 || rows < 1) { status('行列无效', 3000); return; }
+
+  S.grid = {
+    cols, rows,
+    x0: c.x0, y0: c.y0,
+    cellW: c.cellW, cellH: c.cellH,
+    confirmed: true
+  };
   sampleAllCells();
   const th = parseFloat($('thresholdInput').value) || 42;
   clusterColors(th);
   buildPalette();
+  S.calibrating = false;
+  $('btnCalib').classList.remove('on');
   render();
-  status(`网格 ${cols}×${rows} 已应用，${S.cells.filter(c=>c.rgb).length} 个有效格，${S.groups.length} 种颜色`, 3500);
+  updateCalibInfo();
+  if (showMsg) status(`已应用：${cols}×${rows}，${S.groups.length} 种颜色，${S.cells.filter(c=>c.rgb).length} 格有效`, 3500);
 }
 
+/* ============================================================
+   颜色采样
+   ============================================================ */
 function sampleAllCells() {
   S.cells = [];
   if (!S.imgData) return;
@@ -487,7 +572,6 @@ function sampleAllCells() {
   }
 }
 
-// 多子块投票采样：避开中心色号文字、边界网格线
 function sampleCellColor(cell, data, W, H) {
   const insetX = Math.max(0.5, cell.w * 0.18);
   const insetY = Math.max(0.5, cell.h * 0.18);
@@ -523,7 +607,6 @@ function sampleCellColor(cell, data, W, H) {
   }
   if (!sub.length) return null;
 
-  // 对子块颜色投票：找最大近似簇
   let bestIdx = -1, bestCount = 0;
   for (let i = 0; i < sub.length; i++) {
     let cnt = 0;
@@ -543,7 +626,6 @@ function sampleCellColor(cell, data, W, H) {
     return [sr / cnt, sg / cnt, sb / cnt];
   }
 
-  // 无多数：取四角子块平均（避开中心文字）
   const corners = [0, 2, 6, 8].map(i => sub[i]).filter(Boolean);
   if (corners.length) {
     let sr = 0, sg = 0, sb = 0;
@@ -554,7 +636,7 @@ function sampleCellColor(cell, data, W, H) {
 }
 
 /* ============================================================
-   颜色聚类 + 色号映射复用
+   聚类与色号映射
    ============================================================ */
 function clusterColors(threshold) {
   const th = threshold || parseFloat($('thresholdInput').value) || 42;
@@ -584,7 +666,6 @@ function clusterColors(threshold) {
     }
   }
 
-  // 合并极小分组（<2颗）
   const MIN = 2;
   const small = S.groups.filter(g => g.count < MIN);
   if (small.length) {
@@ -605,7 +686,6 @@ function clusterColors(threshold) {
 
   S.groups.sort((a, b) => b.count - a.count);
   S.groups.forEach((g, i) => g.cells.forEach(c => c.group = i));
-
   applyMappingToGroups();
 }
 
@@ -629,7 +709,7 @@ function captureMapping() {
 }
 
 $('btnRecluster').addEventListener('click', () => {
-  if (!S.cells.length) { status('请先应用网格', 2000); return; }
+  if (!S.cells.length) { status('请先应用校准', 2000); return; }
   captureMapping();
   clusterColors(parseFloat($('thresholdInput').value) || 42);
   buildPalette();
@@ -638,16 +718,20 @@ $('btnRecluster').addEventListener('click', () => {
 });
 
 /* ============================================================
-   色板：色块 + 色号输入 + Hex + 数量
+   色板
    ============================================================ */
 function buildPalette() {
   const el = $('palette');
   el.innerHTML = '';
+  const summary = $('paletteSummary');
   if (!S.groups.length) {
-    el.innerHTML = '<div style="color:#666;font-size:12px;padding:8px">加载图纸并应用网格后，这里显示颜色与色号。可点击色块高亮整色，点击色号输入框修改代码。</div>';
+    el.innerHTML = '<div style="color:#666;font-size:12px;padding:8px">校准并应用后，这里显示颜色与色号。点击色块高亮整色，点击色号框可改代码。</div>';
+    summary.textContent = '';
     return;
   }
+  let total = 0;
   S.groups.forEach((g, i) => {
+    total += g.count;
     const b = document.createElement('div');
     b.className = 'cbtn' + (i === S.selected ? ' on' : '');
 
@@ -679,6 +763,7 @@ function buildPalette() {
     b.addEventListener('click', () => selectGroup(i));
     el.append(b);
   });
+  summary.textContent = `${S.groups.length}色 / ${total}颗`;
 }
 
 function selectGroup(i) {
@@ -696,35 +781,21 @@ function selectGroup(i) {
 }
 
 /* ============================================================
-   方案保存 / 加载（网格 + 四边距 + 阈值 + 色号映射复用）
+   方案保存 / 加载
    ============================================================ */
-function setSchemeInputs(obj) {
-  if (obj.cols) $('colInput').value = obj.cols;
-  if (obj.rows) $('rowInput').value = obj.rows;
-  if (obj.left != null) $('leftInput').value = obj.left;
-  if (obj.top != null) $('topInput').value = obj.top;
-  if (obj.right != null) $('rightInput').value = obj.right;
-  if (obj.bottom != null) $('bottomInput').value = obj.bottom;
-  if (obj.threshold != null) $('thresholdInput').value = obj.threshold;
-}
-
 $('btnSaveScheme').addEventListener('click', () => {
-  if (!S.groups.length) { status('请先应用网格并识别颜色', 2500); return; }
+  if (!S.groups.length) { status('请先应用校准并识别颜色', 2500); return; }
   const name = ($('schemeInput').value.trim() || 'default');
   captureMapping();
   const data = {
-    cols: parseInt($('colInput').value),
-    rows: parseInt($('rowInput').value),
-    left: parseFloat($('leftInput').value) || 0,
-    top: parseFloat($('topInput').value) || 0,
-    right: parseFloat($('rightInput').value) || 0,
-    bottom: parseFloat($('bottomInput').value) || 0,
+    calib: {...S.calib},
     threshold: parseFloat($('thresholdInput').value) || 42,
     mapping: S.mappingStore
   };
   try {
     localStorage.setItem(SCHEME_PREFIX + name, JSON.stringify(data));
-    status(`方案已保存：${name}（网格 ${data.cols}×${data.rows}，${data.mapping.length} 色号）`, 3500);
+    const { cols, rows } = computeCalibCounts();
+    status(`方案已保存：${name}（${cols}×${rows}，${data.mapping.length} 色号）`, 3500);
   } catch (e) {
     status('保存失败：' + e.message, 3500);
   }
@@ -736,11 +807,12 @@ $('btnLoadScheme').addEventListener('click', () => {
   if (!raw) { status(`未找到方案：${name}`, 3000); return; }
   try {
     const obj = JSON.parse(raw);
-    setSchemeInputs(obj);
+    S.calib = {...obj.calib};
     S.mappingStore = obj.mapping || [];
+    if (obj.threshold) $('thresholdInput').value = obj.threshold;
     if (S.image) {
-      applyGridFromInputs();
-      status(`已加载方案：${name}，并复用色号映射`, 3500);
+      updateCalibInfo();
+      applyCalibration(true);
     } else {
       S.pendingScheme = obj;
       status(`方案已读取：${name}。请加载图片后自动应用。`, 4000);
@@ -751,17 +823,17 @@ $('btnLoadScheme').addEventListener('click', () => {
 });
 
 /* ============================================================
-   图例取色读色号
+   图例取色
    ============================================================ */
 $('btnPickColor').addEventListener('click', () => {
   S.pickMode = !S.pickMode;
   $('btnPickColor').classList.toggle('on', S.pickMode);
-  if (S.pickMode) status('取色模式：点击图纸上的图例色块/任意色块，读取颜色并输入色号', 4000);
+  if (S.pickMode) status('取色模式：点击图纸上的图例色块，读取颜色并输入色号', 4000);
   else status('已退出取色模式', 2000);
 });
 
 /* ============================================================
-   渲染（亮度、镜像、默认不叠加网格线）
+   渲染
    ============================================================ */
 function render() {
   const cw = canvas.width, ch = canvas.height;
@@ -790,7 +862,7 @@ function render() {
   ctx.drawImage(S.image, 0, 0);
   ctx.filter = 'none';
 
-  if (S.grid.confirmed && S.cells.length) {
+  if (S.grid.confirmed && S.cells.length && !S.calibrating) {
     const sel = S.selected;
 
     if (sel >= 0 && !S.doneMode) {
@@ -820,21 +892,78 @@ function render() {
       }
     }
 
-    // 默认不叠加网格线；只有手动打开才画
     if (S.showGrid) {
       ctx.strokeStyle = 'rgba(0,0,0,0.35)';
       ctx.lineWidth = Math.max(0.4, 0.6 / S.view.scale);
-      const { x0, y0, x1, y1, cols, rows, cellW, cellH } = S.grid;
+      const { x0, y0, cols, rows, cellW, cellH } = S.grid;
       for (let c = 0; c <= cols; c++) {
         const x = x0 + c * cellW;
-        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + rows * cellH); ctx.stroke();
       }
       for (let r = 0; r <= rows; r++) {
         const y = y0 + r * cellH;
-        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + cols * cellW, y); ctx.stroke();
       }
     }
   }
+
+  if (S.calibrating) drawCalibrationOverlay();
+}
+
+function drawCalibrationOverlay() {
+  const c = S.calib;
+  const { cols, rows } = computeCalibCounts();
+  const inv = 1 / S.view.scale;
+
+  ctx.strokeStyle = '#ff0';
+  ctx.lineWidth = 2 * inv;
+  ctx.strokeRect(c.x0, c.y0, c.cellW, c.cellH);
+
+  ctx.strokeStyle = 'rgba(0,255,255,0.65)';
+  ctx.lineWidth = 1.2 * inv;
+  for (let cc = 0; cc <= cols; cc++) {
+    const x = c.x0 + cc * c.cellW;
+    ctx.beginPath(); ctx.moveTo(x, c.y0); ctx.lineTo(x, c.y0 + rows * c.cellH); ctx.stroke();
+  }
+  for (let rr = 0; rr <= rows; rr++) {
+    const y = c.y0 + rr * c.cellH;
+    ctx.beginPath(); ctx.moveTo(c.x0, y); ctx.lineTo(c.x0 + cols * c.cellW, y); ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#f0f';
+  ctx.lineWidth = 1.5 * inv;
+  ctx.beginPath();
+  ctx.moveTo(c.x1 - 12*inv, c.y1); ctx.lineTo(c.x1 + 12*inv, c.y1);
+  ctx.moveTo(c.x1, c.y1 - 12*inv); ctx.lineTo(c.x1, c.y1 + 12*inv);
+  ctx.stroke();
+
+  const hs = calibHandles();
+  hs.forEach(h => {
+    const r = 14 * inv;
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = h.color + 'cc';
+    ctx.fill();
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2 * inv;
+    ctx.stroke();
+
+    ctx.fillStyle = '#000';
+    ctx.font = `bold ${16 * inv}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(h.label, h.x, h.y + 0.5*inv);
+  });
+
+  ctx.font = `${13 * inv}px monospace`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  const txt = `①起点(${c.x0.toFixed(0)},${c.y0.toFixed(0)}) ②首格(${c.cellW.toFixed(1)}×${c.cellH.toFixed(1)}) ③终点(${c.x1.toFixed(0)},${c.y1.toFixed(0)}) => ${cols}列×${rows}行`;
+  const tw = ctx.measureText(txt).width + 12 * inv;
+  ctx.fillRect(c.x0, c.y0 - 26*inv, tw, 20*inv);
+  ctx.fillStyle = '#0ff';
+  ctx.fillText(txt, c.x0 + 6*inv, c.y0 - 24*inv);
 }
 
 /* ============================================================
@@ -842,27 +971,10 @@ function render() {
    ============================================================ */
 let touch = { mode:null, lastX:0, lastY:0, pinchDist:0, pinchScale:0, startX:0, startY:0, moved:false };
 
-function screenToImage(sx, sy) {
-  let x = (sx - S.view.tx) / S.view.scale;
-  let y = (sy - S.view.ty) / S.view.scale;
-  if (S.flipH) x = S.image.width - x;
-  if (S.flipV) y = S.image.height - y;
-  return { x, y };
-}
-function findCell(imgX, imgY) {
-  if (!S.grid.confirmed) return null;
-  const { x0, y0, cellW, cellH, cols, rows } = S.grid;
-  const c = Math.floor((imgX - x0) / cellW);
-  const r = Math.floor((imgY - y0) / cellH);
-  if (c < 0 || r < 0 || c >= cols || r >= rows) return null;
-  return S.cells[r * cols + c];
-}
-
 function handleTap(sx, sy) {
   if (S.lockTouch) return;
   const p = screenToImage(sx, sy);
 
-  // 取色模式
   if (S.pickMode) {
     if (!S.imgData) { status('无可采样图像', 2000); return; }
     const W = S.imgData.width, H = S.imgData.height;
@@ -887,15 +999,16 @@ function handleTap(sx, sy) {
         status(`已绑定色号：${g.code || rgbToHex(g.rgb)}（${g.count}颗）`, 3000);
       }
     } else {
-      status('未匹配到颜色组，请点击图例中的纯色色块', 3000);
+      status('未匹配到颜色组，请点击图例纯色色块', 3000);
     }
     S.pickMode = false;
     $('btnPickColor').classList.remove('on');
     return;
   }
 
-  const cell = findCell(p.x, p.y);
+  if (S.calibrating) return;
 
+  const cell = findCell(p.x, p.y);
   if (S.doneMode) {
     if (cell) {
       cell.done = !cell.done;
@@ -908,14 +1021,36 @@ function handleTap(sx, sy) {
   if (cell && cell.group >= 0) selectGroup(cell.group);
 }
 
+function findCell(imgX, imgY) {
+  if (!S.grid.confirmed) return null;
+  const { x0, y0, cellW, cellH, cols, rows } = S.grid;
+  const c = Math.floor((imgX - x0) / cellW);
+  const r = Math.floor((imgY - y0) / cellH);
+  if (c < 0 || r < 0 || c >= cols || r >= rows) return null;
+  return S.cells[r * cols + c];
+}
+
 canvas.addEventListener('touchstart', e => {
   if (S.lockTouch) return;
   e.preventDefault();
   if (e.touches.length === 1) {
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    if (S.calibrating) {
+      const h = hitHandle(t.clientX - rect.left, t.clientY - rect.top);
+      if (h >= 0) {
+        S.dragHandle = h;
+        const p = screenToImage(t.clientX - rect.left, t.clientY - rect.top);
+        const hs = calibHandles()[h];
+        S.dragOffset = { x: p.x - hs.x, y: p.y - hs.y };
+        touch.mode = 'handle';
+        return;
+      }
+    }
     touch.mode = 'pan';
-    touch.lastX = e.touches[0].clientX;
-    touch.lastY = e.touches[0].clientY;
-    touch.startX = touch.lastX; touch.startY = touch.lastY;
+    touch.lastX = t.clientX;
+    touch.lastY = t.clientY;
+    touch.startX = t.clientX; touch.startY = t.clientY;
     touch.moved = false;
   } else if (e.touches.length === 2) {
     touch.mode = 'pinch';
@@ -929,6 +1064,22 @@ canvas.addEventListener('touchstart', e => {
 canvas.addEventListener('touchmove', e => {
   if (S.lockTouch) return;
   e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+
+  if (touch.mode === 'handle' && e.touches.length === 1) {
+    const t = e.touches[0];
+    const p = screenToImage(t.clientX - rect.left, t.clientY - rect.top);
+    const ix = p.x - S.dragOffset.x;
+    const iy = p.y - S.dragOffset.y;
+    const c = S.calib;
+    if (S.dragHandle === 0) { c.x0 = ix; c.y0 = iy; }
+    else if (S.dragHandle === 1) { c.cellW = Math.max(2, ix - c.x0); c.cellH = Math.max(2, iy - c.y0); }
+    else if (S.dragHandle === 2) { c.x1 = ix; c.y1 = iy; }
+    updateCalibInfo();
+    render();
+    return;
+  }
+
   if (touch.mode === 'pan' && e.touches.length === 1) {
     const dx = e.touches[0].clientX - touch.lastX;
     const dy = e.touches[0].clientY - touch.lastY;
@@ -942,7 +1093,7 @@ canvas.addEventListener('touchmove', e => {
     const dy = e.touches[0].clientY - e.touches[1].clientY;
     const dist = Math.hypot(dx, dy);
     const ratio = dist / touch.pinchDist;
-    const newScale = Math.max(0.2, Math.min(10, touch.pinchScale * ratio));
+    const newScale = clamp(touch.pinchScale * ratio, 0.1, 20);
     const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
     const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
     const imgX = (cx - S.view.tx) / S.view.scale;
@@ -956,7 +1107,8 @@ canvas.addEventListener('touchmove', e => {
 
 canvas.addEventListener('touchend', e => {
   if (S.lockTouch) return;
-  if (touch.mode === 'pan' && !touch.moved) handleTap(touch.startX, touch.startY);
+  if (touch.mode === 'handle') S.dragHandle = -1;
+  else if (touch.mode === 'pan' && !touch.moved) handleTap(touch.startX, touch.startY);
   if (e.touches.length === 0) touch.mode = null;
 }, { passive: false });
 
@@ -964,18 +1116,45 @@ let lastTapTime = 0;
 canvas.addEventListener('touchend', e => {
   if (S.lockTouch) return;
   const now = Date.now();
-  if (now - lastTapTime < 320 && touch.mode !== 'pinch') fitView();
+  if (now - lastTapTime < 320 && touch.mode !== 'pinch' && touch.mode !== 'handle') fitView();
   lastTapTime = now;
 });
 
 let mouseDown = false, mouseMoved = false, mouseLast = {x:0,y:0};
 canvas.addEventListener('mousedown', e => {
   if (S.lockTouch) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (S.calibrating) {
+    const h = hitHandle(sx, sy);
+    if (h >= 0) {
+      S.dragHandle = h;
+      const p = screenToImage(sx, sy);
+      const hs = calibHandles()[h];
+      S.dragOffset = { x: p.x - hs.x, y: p.y - hs.y };
+      mouseDown = true; mouseMoved = false;
+      return;
+    }
+  }
   mouseDown = true; mouseMoved = false;
   mouseLast = {x: e.clientX, y: e.clientY};
 });
 canvas.addEventListener('mousemove', e => {
   if (!mouseDown || S.lockTouch) return;
+  const rect = canvas.getBoundingClientRect();
+  if (S.dragHandle >= 0) {
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const p = screenToImage(sx, sy);
+    const ix = p.x - S.dragOffset.x;
+    const iy = p.y - S.dragOffset.y;
+    const c = S.calib;
+    if (S.dragHandle === 0) { c.x0 = ix; c.y0 = iy; }
+    else if (S.dragHandle === 1) { c.cellW = Math.max(2, ix - c.x0); c.cellH = Math.max(2, iy - c.y0); }
+    else if (S.dragHandle === 2) { c.x1 = ix; c.y1 = iy; }
+    updateCalibInfo();
+    render();
+    return;
+  }
   const dx = e.clientX - mouseLast.x, dy = e.clientY - mouseLast.y;
   if (Math.abs(dx) + Math.abs(dy) > 3) mouseMoved = true;
   S.view.tx += dx; S.view.ty += dy;
@@ -985,20 +1164,21 @@ canvas.addEventListener('mousemove', e => {
 canvas.addEventListener('mouseup', e => {
   if (!mouseDown) return;
   mouseDown = false;
+  if (S.dragHandle >= 0) { S.dragHandle = -1; return; }
   if (!mouseMoved) {
-    const r = canvas.getBoundingClientRect();
-    handleTap(e.clientX - r.left, e.clientY - r.top);
+    const rect = canvas.getBoundingClientRect();
+    handleTap(e.clientX - rect.left, e.clientY - rect.top);
   }
 });
 canvas.addEventListener('wheel', e => {
   if (S.lockTouch) return;
   e.preventDefault();
-  const factor = e.deltaY < 0 ? 1.1 : 1/1.1;
-  const r = canvas.getBoundingClientRect();
-  const cx = e.clientX - r.left, cy = e.clientY - r.top;
+  const factor = e.deltaY < 0 ? 1.12 : 1/1.12;
+  const rect = canvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
   const imgX = (cx - S.view.tx) / S.view.scale;
   const imgY = (cy - S.view.ty) / S.view.scale;
-  S.view.scale = Math.max(0.2, Math.min(10, S.view.scale * factor));
+  S.view.scale = clamp(S.view.scale * factor, 0.1, 20);
   S.view.tx = cx - imgX * S.view.scale;
   S.view.ty = cy - imgY * S.view.scale;
   render();
@@ -1007,8 +1187,19 @@ canvas.addEventListener('wheel', e => {
 /* ============================================================
    工具栏事件
    ============================================================ */
-$('btnAutoDetect').addEventListener('click', () => autoDetectGrid(false));
 $('btnZoomReset').addEventListener('click', () => fitView());
+
+function zoomBy(factor) {
+  const cw = wrap.clientWidth / 2, ch = wrap.clientHeight / 2;
+  const imgX = (cw - S.view.tx) / S.view.scale;
+  const imgY = (ch - S.view.ty) / S.view.scale;
+  S.view.scale = clamp(S.view.scale * factor, 0.1, 20);
+  S.view.tx = cw - imgX * S.view.scale;
+  S.view.ty = ch - imgY * S.view.scale;
+  render();
+}
+$('btnZoomIn').addEventListener('click', () => zoomBy(1.35));
+$('btnZoomOut').addEventListener('click', () => zoomBy(1/1.35));
 
 $('btnToggleGrid').addEventListener('click', () => {
   S.showGrid = !S.showGrid;
@@ -1017,6 +1208,7 @@ $('btnToggleGrid').addEventListener('click', () => {
 });
 
 $('btnToggleDone').addEventListener('click', () => {
+  if (S.calibrating) { status('请先应用校准', 2000); return; }
   S.doneMode = !S.doneMode;
   $('btnToggleDone').classList.toggle('on', S.doneMode);
   if (S.doneMode) {
@@ -1074,7 +1266,7 @@ document.addEventListener('keydown', e => {
    ============================================================ */
 resizeCanvas();
 render();
-status('上传图纸 → 自动检测网格/微调边距 → 应用网格 → 点色块高亮；色号可手动改或图例取色绑定', 6000);
+status('上传图纸 → 拖动①②③校准 → 应用校准 → 点色块高亮整色', 6000);
 
 let lastTouchEnd = 0;
 document.addEventListener('touchend', e => {
